@@ -1,0 +1,273 @@
+import { isCollection17Product, normalizeProductName } from './collection-17';
+import type {
+  CollectionId,
+  ProductSale,
+  SalesResponse,
+  StoreId,
+  StoreSale,
+} from './sales-types';
+
+type TinyItem = {
+  codigo?: string;
+  descricao?: string;
+  quantidade?: string | number;
+  valor_unitario?: string | number;
+  info_adicional?: string;
+};
+
+type TinyOrderSummary = {
+  id: string | number;
+  numero?: string | number;
+  data_pedido?: string;
+  situacao?: string;
+};
+
+type TinyOrder = TinyOrderSummary & {
+  itens?: Array<{ item: TinyItem }>;
+};
+
+type TinyEnvelope = {
+  retorno?: {
+    status?: string;
+    pagina?: number;
+    numero_paginas?: number;
+    pedidos?: Array<{ pedido: TinyOrderSummary }>;
+    pedido?: TinyOrder;
+    erros?: Array<{ erro: string }>;
+  };
+};
+
+const STORE_CONFIG = {
+  jardins: { label: 'Jardins', env: 'TINY_TOKEN_JARDINS' },
+  escritorio: { label: 'Escritório', env: 'TINY_TOKEN_ESCRITORIO' },
+  jk: { label: 'JK', env: 'TINY_TOKEN_JK' },
+} as const;
+
+const ALLOWED_SITUATIONS = ['aprovado', 'faturado'] as const;
+const SIZE_SCALE = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
+const COLORS = [
+  'PRETO', 'BRANCO', 'OFF WHITE', 'OFFWHITE', 'CREME', 'BEGE', 'NUDE',
+  'MARROM', 'CARAMELO', 'VERMELHO', 'VINHO', 'ROSA', 'LARANJA', 'AMARELO',
+  'VERDE', 'AZUL', 'AZUL MARINHO', 'MARINHO', 'ROXO', 'LILAS', 'CINZA',
+  'PRATA', 'DOURADO', 'JEANS', 'ESTAMPADO',
+].sort((a, b) => b.length - a.length);
+
+function env(name: string) {
+  return process.env[name];
+}
+
+function tinyError(data: TinyEnvelope) {
+  return data.retorno?.erros?.map((item) => item.erro).join('; ') || 'Falha na resposta do Tiny';
+}
+
+function isEmptySearch(data: TinyEnvelope) {
+  return data.retorno?.status === 'Erro' &&
+    data.retorno.erros?.some((item) => item.erro.toLocaleLowerCase('pt-BR').includes('não retornou registros'));
+}
+
+async function tinyRequest<T extends TinyEnvelope>(endpoint: string, token: string, params: Record<string, string>) {
+  const body = new URLSearchParams({ token, formato: 'JSON', ...params });
+  const response = await fetch(`https://api.tiny.com.br/api2/${endpoint}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+    body,
+  });
+  if (!response.ok) throw new Error(`Tiny respondeu com HTTP ${response.status}`);
+  const data = (await response.json()) as T;
+  if (data.retorno?.status !== 'OK' && !(endpoint === 'pedidos.pesquisa.php' && isEmptySearch(data))) {
+    throw new Error(tinyError(data));
+  }
+  return data;
+}
+
+async function listOrders(token: string, start: string, end: string) {
+  const byId = new Map<string, TinyOrderSummary>();
+  for (const situation of ALLOWED_SITUATIONS) {
+    let page = 1;
+    let totalPages = 1;
+    do {
+      const data = await tinyRequest<TinyEnvelope>('pedidos.pesquisa.php', token, {
+        dataInicial: start,
+        dataFinal: end,
+        situacao: situation,
+        pagina: String(page),
+      });
+      for (const wrapper of data.retorno?.pedidos || []) {
+        const order = wrapper.pedido;
+        byId.set(String(order.id), order);
+      }
+      totalPages = Number(data.retorno?.numero_paginas || 1);
+      page += 1;
+    } while (page <= totalPages);
+  }
+  return [...byId.values()];
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function getOrderDetails(token: string, orders: TinyOrderSummary[]) {
+  const details: TinyOrder[] = [];
+  const batchSize = 3;
+  for (let index = 0; index < orders.length; index += batchSize) {
+    const batch = orders.slice(index, index + batchSize);
+    const results = await Promise.all(
+      batch.map(async (order) => {
+        const data = await tinyRequest<TinyEnvelope>('pedido.obter.php', token, { id: String(order.id) });
+        return data.retorno?.pedido;
+      }),
+    );
+    details.push(...results.filter((order): order is TinyOrder => Boolean(order)));
+    if (index + batchSize < orders.length) await wait(850);
+  }
+  return details;
+}
+
+function numberValue(value: string | number | undefined) {
+  if (typeof value === 'number') return value;
+  if (!value) return 0;
+  return Number(String(value).replace(',', '.')) || 0;
+}
+
+function extractSize(item: TinyItem) {
+  const source = normalizeProductName(`${item.info_adicional || ''} ${item.descricao || ''} ${item.codigo || ''}`);
+  const match = source.match(/(?:^| )(XGG|GG|PP|P|M|G|U|3[2468]|4[02468]|5[0246])(?: |$)/);
+  return match?.[1] || null;
+}
+
+function extractColor(item: TinyItem) {
+  const source = normalizeProductName(`${item.info_adicional || ''} ${item.descricao || ''}`);
+  return COLORS.find((color) => source.includes(` ${color} `) || source.endsWith(` ${color}`)) || null;
+}
+
+function displayProductName(description: string) {
+  let name = description.replace(/\s*-\s*(?:XGG|GG|PP|P|M|G|U|3[2468]|4[02468]|5[0246])\s*$/i, '').trim();
+  const normalized = normalizeProductName(name);
+  const color = COLORS.find((candidate) => normalized.endsWith(` ${candidate}`));
+  if (color) name = name.slice(0, name.length - color.length).trim();
+  return name;
+}
+
+function summarizeStore(store: Exclude<StoreId, 'all'>, orders: TinyOrder[], collection: CollectionId) {
+  let revenue = 0;
+  let pieces = 0;
+  const orderIds = new Set<string>();
+  const products = new Map<string, { quantity: number; revenue: number }>();
+  const numericSizes: number[] = [];
+  const letterSizes: number[] = [];
+  const colors = new Map<string, number>();
+
+  for (const order of orders) {
+    for (const wrapper of order.itens || []) {
+      const item = wrapper.item;
+      const description = item.descricao || 'Produto sem descrição';
+      if (collection === '17' && !isCollection17Product(description)) continue;
+      const quantity = numberValue(item.quantidade);
+      const itemRevenue = quantity * numberValue(item.valor_unitario);
+      if (quantity <= 0) continue;
+      pieces += quantity;
+      revenue += itemRevenue;
+      orderIds.add(String(order.id));
+      const productName = displayProductName(description);
+      const current = products.get(productName) || { quantity: 0, revenue: 0 };
+      current.quantity += quantity;
+      current.revenue += itemRevenue;
+      products.set(productName, current);
+      const size = extractSize(item);
+      if (size) {
+        for (let i = 0; i < quantity; i += 1) {
+          if (/^\d+$/.test(size)) numericSizes.push(Number(size));
+          else if (SIZE_SCALE.includes(size)) letterSizes.push(SIZE_SCALE.indexOf(size));
+        }
+      }
+      const color = extractColor(item);
+      if (color) colors.set(color, (colors.get(color) || 0) + quantity);
+    }
+  }
+
+  return { store, revenue, pieces, orders: orderIds.size, products, numericSizes, letterSizes, colors };
+}
+
+export async function getSales(month: string, storeFilter: StoreId, collection: CollectionId): Promise<SalesResponse> {
+  const [year, monthNumber] = month.split('-').map(Number);
+  if (!year || !monthNumber || monthNumber < 1 || monthNumber > 12) throw new Error('Mês inválido');
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  const start = `01/${String(monthNumber).padStart(2, '0')}/${year}`;
+  const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
+  const stores = (Object.keys(STORE_CONFIG) as Array<Exclude<StoreId, 'all'>>).filter(
+    (store) => storeFilter === 'all' || store === storeFilter,
+  );
+  const warnings: string[] = [];
+
+  const summaries = await Promise.all(
+    stores.map(async (store) => {
+      const config = STORE_CONFIG[store];
+      const token = env(config.env);
+      if (!token) throw new Error(`A integração da loja ${config.label} ainda não foi configurada.`);
+      try {
+        const orders = await listOrders(token, start, end);
+        const details = await getOrderDetails(token, orders);
+        return summarizeStore(store, details, collection);
+      } catch (error) {
+        warnings.push(`${config.label}: ${error instanceof Error ? error.message : 'erro de integração'}`);
+        return summarizeStore(store, [], collection);
+      }
+    }),
+  );
+
+  const totalRevenue = summaries.reduce((sum, item) => sum + item.revenue, 0);
+  const totalPieces = summaries.reduce((sum, item) => sum + item.pieces, 0);
+  const totalOrders = summaries.reduce((sum, item) => sum + item.orders, 0);
+  const numericSizes = summaries.flatMap((item) => item.numericSizes);
+  const letterSizes = summaries.flatMap((item) => item.letterSizes);
+  const averageNumericSize = numericSizes.length
+    ? Math.round(numericSizes.reduce((sum, value) => sum + value, 0) / numericSizes.length)
+    : null;
+  const averageLetterSize = letterSizes.length
+    ? Math.round(letterSizes.reduce((sum, value) => sum + value, 0) / letterSizes.length)
+    : -1;
+  const colorTotals = new Map<string, number>();
+  const productTotals = new Map<string, { quantity: number; revenue: number }>();
+  for (const summary of summaries) {
+    for (const [color, quantity] of summary.colors) colorTotals.set(color, (colorTotals.get(color) || 0) + quantity);
+    for (const [name, values] of summary.products) {
+      const current = productTotals.get(name) || { quantity: 0, revenue: 0 };
+      current.quantity += values.quantity;
+      current.revenue += values.revenue;
+      productTotals.set(name, current);
+    }
+  }
+  const topColor = [...colorTotals.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'Não informada';
+  const products: ProductSale[] = [...productTotals.entries()]
+    .map(([name, values]) => ({ ...values, name, share: totalPieces ? (values.quantity / totalPieces) * 100 : 0 }))
+    .sort((a, b) => b.quantity - a.quantity)
+    .slice(0, 8);
+  const storeSales: StoreSale[] = summaries.map((summary) => ({
+    store: summary.store,
+    label: STORE_CONFIG[summary.store].label,
+    revenue: summary.revenue,
+    pieces: summary.pieces,
+    orders: summary.orders,
+  }));
+  const periodLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(
+    new Date(year, monthNumber - 1, 1),
+  );
+
+  return {
+    summary: {
+      totalSold: totalRevenue,
+      piecesSold: totalPieces,
+      averageSize: numericSizes.length >= letterSizes.length && averageNumericSize
+        ? String(averageNumericSize)
+        : averageLetterSize >= 0 ? SIZE_SCALE[averageLetterSize] : '—',
+      averageTicket: totalOrders ? totalRevenue / totalOrders : 0,
+      topColor,
+      orders: totalOrders,
+    },
+    products,
+    stores: storeSales,
+    updatedAt: new Date().toISOString(),
+    periodLabel,
+    collectionLabel: collection === '17' ? 'Coleção 17' : 'Todas as coleções',
+    warnings: warnings.length ? warnings : undefined,
+  };
+}

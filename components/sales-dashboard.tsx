@@ -1,0 +1,212 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, Box, CalendarDays, CircleDollarSign, Layers3, PackageCheck, Palette, RefreshCw, Ruler, Store } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Skeleton } from '@/components/ui/skeleton';
+import type { CollectionId, SalesResponse, StoreId } from '@/lib/sales-types';
+
+declare global {
+  interface Document {
+    modelContext?: {
+      registerTool: (tool: {
+        name: string;
+        title: string;
+        description: string;
+        inputSchema: object;
+        annotations: { readOnlyHint: boolean; untrustedContentHint: boolean };
+        execute: (input: unknown) => Promise<unknown>;
+      }, options?: { signal?: AbortSignal }) => void | Promise<void>;
+    };
+  }
+}
+
+const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+
+function currentMonth() {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function monthOptions() {
+  return Array.from({ length: 24 }, (_, index) => {
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() - index);
+    const value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    const label = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(date);
+    return { value, label: label.charAt(0).toUpperCase() + label.slice(1) };
+  });
+}
+
+function MetricCard({ eyebrow, value, detail, icon: Icon, tone = 'light', loading }: {
+  eyebrow: string; value: string; detail: string; icon: typeof CircleDollarSign;
+  tone?: 'dark' | 'light' | 'lime'; loading: boolean;
+}) {
+  const tones = {
+    dark: 'bg-[#151615] text-white border-[#151615]',
+    light: 'bg-white text-[#171817] border-[#deded8]',
+    lime: 'bg-[#dffe68] text-[#171817] border-[#cde553]',
+  };
+  return (
+    <article className={`relative overflow-hidden rounded-[1.35rem] border p-5 ${tones[tone]}`}>
+      <div className="flex items-start justify-between gap-4">
+        <p className={`text-sm font-medium ${tone === 'dark' ? 'text-white/65' : 'text-[#676a63]'}`}>{eyebrow}</p>
+        <span className={`grid size-9 place-items-center rounded-full ${tone === 'dark' ? 'bg-white/10' : 'bg-black/[0.06]'}`}><Icon className="size-[1.1rem]" aria-hidden="true" /></span>
+      </div>
+      {loading ? <Skeleton className="mt-6 h-9 w-3/4 bg-current/10" /> : <p className="mt-5 text-[clamp(1.65rem,3vw,2.35rem)] font-semibold leading-none tracking-[-0.045em]">{value}</p>}
+      <p className={`mt-3 text-xs ${tone === 'dark' ? 'text-white/55' : 'text-[#74776f]'}`}>{detail}</p>
+    </article>
+  );
+}
+
+function EmptyChart() {
+  return (
+    <div className="grid min-h-64 place-items-center rounded-2xl border border-dashed border-[#d9dad4] bg-[#fafaf7] px-6 text-center">
+      <div><Box className="mx-auto size-7 text-[#8b8f85]" aria-hidden="true" /><p className="mt-3 font-medium">Nenhuma venda encontrada</p><p className="mt-1 text-sm text-[#74776f]">Experimente outro mês, loja ou coleção.</p></div>
+    </div>
+  );
+}
+
+export function SalesDashboard() {
+  const [month, setMonth] = useState(currentMonth);
+  const [store, setStore] = useState<StoreId>('all');
+  const [collection, setCollection] = useState<CollectionId>('all');
+  const [data, setData] = useState<SalesResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const skipAutoLoad = useRef<string | null>(null);
+  const months = useMemo(monthOptions, []);
+
+  const loadSales = useCallback(async (filters?: { month: string; store: StoreId; collection: CollectionId }) => {
+    const activeMonth = filters?.month || month;
+    const activeStore = filters?.store || store;
+    const activeCollection = filters?.collection || collection;
+    setLoading(true); setError(null);
+    try {
+      const query = new URLSearchParams({ month: activeMonth, store: activeStore, collection: activeCollection });
+      const response = await fetch(`/api/sales?${query}`, { cache: 'no-store' });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Não foi possível atualizar os dados.');
+      setData(payload as SalesResponse);
+      return payload as SalesResponse;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Não foi possível atualizar os dados.');
+      setData(null);
+      throw caught;
+    } finally { setLoading(false); }
+  }, [month, store, collection]);
+
+  useEffect(() => {
+    const key = `${month}:${store}:${collection}`;
+    if (skipAutoLoad.current === key) {
+      skipAutoLoad.current = null;
+      return;
+    }
+    void loadSales().catch(() => undefined);
+  }, [loadSales, month, store, collection]);
+
+  useEffect(() => {
+    const context = document.modelContext;
+    if (!context?.registerTool) return;
+    const lifecycle = new AbortController();
+    const stores: StoreId[] = ['all', 'jardins', 'escritorio', 'jk'];
+    const collections: CollectionId[] = ['all', '17'];
+    void Promise.resolve(context.registerTool({
+      name: 'view_sales_summary',
+      title: 'Consultar resumo de vendas',
+      description: 'Aplica os filtros de mês, loja e coleção no painel e retorna o resumo de vendas visível.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          month: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$', description: 'Mês no formato AAAA-MM.' },
+          store: { type: 'string', enum: stores },
+          collection: { type: 'string', enum: collections },
+        },
+        required: ['month', 'store', 'collection'],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, untrustedContentHint: false },
+      async execute(input) {
+        const candidate = input as { month?: string; store?: StoreId; collection?: CollectionId };
+        if (!candidate || !/^\d{4}-(0[1-9]|1[0-2])$/.test(candidate.month || '') || !stores.includes(candidate.store as StoreId) || !collections.includes(candidate.collection as CollectionId)) {
+          throw new Error('Filtros inválidos. Use mês AAAA-MM, uma loja válida e coleção all ou 17.');
+        }
+        const next = { month: candidate.month!, store: candidate.store!, collection: candidate.collection! };
+        skipAutoLoad.current = `${next.month}:${next.store}:${next.collection}`;
+        setMonth(next.month); setStore(next.store); setCollection(next.collection);
+        const result = await loadSales(next);
+        return { period: result.periodLabel, collection: result.collectionLabel, ...result.summary };
+      },
+    }, { signal: lifecycle.signal })).catch(() => undefined);
+    return () => lifecycle.abort();
+  }, [loadSales]);
+
+  const summary = data?.summary;
+  const maxProductQuantity = Math.max(...(data?.products.map((product) => product.quantity) || [1]), 1);
+  const maxStoreRevenue = Math.max(...(data?.stores.map((item) => item.revenue) || [1]), 1);
+
+  return (
+    <main className="min-h-screen bg-[#f4f4ef] text-[#171817]">
+      <header className="border-b border-[#dcddd6] bg-[#f4f4ef]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1480px] items-center justify-between px-5 py-4 lg:px-10">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-full bg-[#151615] text-[#dffe68]"><Layers3 className="size-5" aria-hidden="true" /></span>
+            <div><p className="text-lg font-semibold leading-tight tracking-[-0.03em]">Giro de Estoque</p><p className="text-xs text-[#74776f]">Visão consolidada de vendas</p></div>
+          </div>
+          <div className="hidden items-center gap-2 rounded-full border border-[#dadbd4] bg-white px-3 py-2 text-xs text-[#62655e] sm:flex">
+            <span className={`size-2 rounded-full ${error ? 'bg-[#dc5145]' : 'bg-[#83b934]'}`} />
+            {error ? 'Integração indisponível' : loading ? 'Atualizando Tiny' : 'Tiny sincronizado'}
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1480px] px-5 py-7 lg:px-10 lg:py-9">
+        <section className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#777b72]">Resumo comercial</p>
+            <h1 className="max-w-2xl text-[clamp(2rem,4vw,3.6rem)] font-semibold leading-[0.98] tracking-[-0.055em]">Vendas por loja,<span className="text-[#81847c]"> sem ruído.</span></h1>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[1.25fr_1fr_1fr_auto] lg:min-w-[690px]">
+            <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><CalendarDays className="size-3.5" /> Mês</span><NativeSelect className="w-full" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Filtrar por mês">{months.map((option) => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}</NativeSelect></label>
+            <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Store className="size-3.5" /> Loja</span><NativeSelect className="w-full" value={store} onChange={(event) => setStore(event.target.value as StoreId)} aria-label="Filtrar por loja"><NativeSelectOption value="all">Todas as lojas</NativeSelectOption><NativeSelectOption value="jardins">Jardins</NativeSelectOption><NativeSelectOption value="escritorio">Escritório</NativeSelectOption><NativeSelectOption value="jk">JK</NativeSelectOption></NativeSelect></label>
+            <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><PackageCheck className="size-3.5" /> Coleção</span><NativeSelect className="w-full" value={collection} onChange={(event) => setCollection(event.target.value as CollectionId)} aria-label="Filtrar por coleção"><NativeSelectOption value="all">Sem filtro</NativeSelectOption><NativeSelectOption value="17">Coleção 17</NativeSelectOption></NativeSelect></label>
+            <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => void loadSales().catch(() => undefined)} disabled={loading} aria-label="Atualizar vendas"><RefreshCw className={loading ? 'animate-spin' : ''} /> Atualizar</Button>
+          </div>
+        </section>
+
+        {error && <div role="alert" className="mt-6 flex items-start justify-between gap-4 rounded-2xl border border-[#e6b7b2] bg-[#fff3f1] px-4 py-3 text-sm text-[#8c2f28]"><p><span className="font-semibold">Não foi possível carregar as vendas.</span> {error}</p><button onClick={() => void loadSales().catch(() => undefined)} className="shrink-0 font-semibold underline underline-offset-4">Tentar novamente</button></div>}
+        {data?.warnings?.length ? <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">Algumas lojas não responderam: {data.warnings.join(' • ')}</div> : null}
+
+        <section aria-label="Indicadores principais" className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <MetricCard eyebrow="Total vendido" value={currency.format(summary?.totalSold || 0)} detail={`${summary?.orders || 0} pedidos considerados`} icon={CircleDollarSign} tone="dark" loading={loading} />
+          <MetricCard eyebrow="Peças vendidas" value={integer.format(summary?.piecesSold || 0)} detail="Quantidade total de itens" icon={PackageCheck} tone="lime" loading={loading} />
+          <MetricCard eyebrow="Tamanho médio" value={summary?.averageSize || '—'} detail="Média ponderada por peça" icon={Ruler} loading={loading} />
+          <MetricCard eyebrow="Valor médio" value={currency.format(summary?.averageTicket || 0)} detail="Valor médio por pedido" icon={ArrowUpRight} loading={loading} />
+          <MetricCard eyebrow="Cor mais vendida" value={summary?.topColor || '—'} detail="Por quantidade de peças" icon={Palette} loading={loading} />
+        </section>
+
+        <section className="mt-5 grid gap-5 xl:grid-cols-[1.45fr_0.85fr]">
+          <article className="rounded-[1.5rem] border border-[#deded8] bg-white p-5 sm:p-7">
+            <div className="mb-7 flex items-start justify-between gap-4"><div><h2 className="text-xl font-semibold tracking-[-0.035em]">Produtos em movimento</h2><p className="mt-1 text-sm text-[#74776f]">Ranking por peças vendidas no período</p></div><span className="rounded-full bg-[#f0f1eb] px-3 py-1.5 text-xs font-medium text-[#62655e]">{data?.collectionLabel || 'Todas as coleções'}</span></div>
+            {loading ? <div className="space-y-5">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-9 w-full" />)}</div> : data?.products.length ? (
+              <div className="space-y-5">{data.products.map((product, index) => <div key={product.name} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3"><span className="text-sm font-semibold tabular-nums text-[#a2a59d]">{String(index + 1).padStart(2, '0')}</span><div className="min-w-0"><div className="mb-2 flex items-baseline justify-between gap-3"><p className="truncate text-sm font-medium">{product.name}</p><p className="shrink-0 text-xs text-[#777a72]">{currency.format(product.revenue)}</p></div><div className="h-2 overflow-hidden rounded-full bg-[#eeefe9]"><div className="h-full rounded-full bg-[#171817] transition-[width] duration-500" style={{ width: `${Math.max((product.quantity / maxProductQuantity) * 100, 3)}%` }} /></div></div><div className="w-14 text-right"><p className="text-base font-semibold tabular-nums">{integer.format(product.quantity)}</p><p className="text-[11px] text-[#85887f]">peças</p></div></div>)}</div>
+            ) : <EmptyChart />}
+          </article>
+
+          <article className="rounded-[1.5rem] border border-[#deded8] bg-white p-5 sm:p-7">
+            <div><h2 className="text-xl font-semibold tracking-[-0.035em]">Desempenho por loja</h2><p className="mt-1 text-sm text-[#74776f]">Participação no faturamento filtrado</p></div>
+            {loading ? <div className="mt-8 space-y-4">{Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-24 w-full" />)}</div> : data?.stores.length ? (
+              <div className="mt-8 space-y-3">{data.stores.map((item, index) => <div key={item.store} className="rounded-2xl bg-[#f5f5f0] p-4"><div className="flex items-start justify-between gap-4"><div className="flex items-center gap-3"><span className={`grid size-9 place-items-center rounded-full ${index === 0 ? 'bg-[#dffe68]' : 'bg-white'}`}><Store className="size-4" /></span><div><p className="font-semibold">{item.label}</p><p className="text-xs text-[#777a72]">{item.orders} pedidos · {integer.format(item.pieces)} peças</p></div></div><p className="text-sm font-semibold tabular-nums">{currency.format(item.revenue)}</p></div><div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#e3e4dd]"><div className="h-full rounded-full bg-[#171817]" style={{ width: `${item.revenue ? Math.max((item.revenue / maxStoreRevenue) * 100, 3) : 0}%` }} /></div></div>)}</div>
+            ) : <div className="mt-8"><EmptyChart /></div>}
+            <div className="mt-6 flex items-center justify-between border-t border-[#e8e8e2] pt-5 text-xs text-[#777a72]"><span>{data?.periodLabel || 'Período selecionado'}</span><span className="flex items-center gap-1"><ArrowDownRight className="size-3.5" /> Aprovados + Faturados</span></div>
+          </article>
+        </section>
+
+        <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row"><p>Valores calculados a partir dos itens dos pedidos aprovados e faturados.</p><p>{data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(data.updatedAt))}` : 'Aguardando sincronização'}</p></footer>
+      </div>
+    </main>
+  );
+}
