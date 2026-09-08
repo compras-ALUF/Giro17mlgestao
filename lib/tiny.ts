@@ -45,6 +45,13 @@ const STORE_CONFIG = {
 
 const ALLOWED_SITUATIONS = ['aprovado', 'faturado'] as const;
 const SIZE_SCALE = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
+const MINUTE_MS = 60_000;
+const DEFAULT_API_LIMIT = 20;
+const orderCache = new Map<string, { orders: TinyOrder[]; expiresAt: number }>();
+const inFlightLoads = new Map<string, Promise<TinyOrder[]>>();
+const tokenQueues = new Map<string, Promise<unknown>>();
+const tokenLimits = new Map<string, number>();
+const nextRequestAt = new Map<string, number>();
 const COLORS = [
   'PRETO', 'BRANCO', 'OFF WHITE', 'OFFWHITE', 'CREME', 'BEGE', 'NUDE',
   'MARROM', 'CARAMELO', 'VERMELHO', 'VINHO', 'ROSA', 'LARANJA', 'AMARELO',
@@ -65,19 +72,34 @@ function isEmptySearch(data: TinyEnvelope) {
     data.retorno.erros?.some((item) => item.erro.toLocaleLowerCase('pt-BR').includes('não retornou registros'));
 }
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function tinyRequest<T extends TinyEnvelope>(endpoint: string, token: string, params: Record<string, string>) {
-  const body = new URLSearchParams({ token, formato: 'JSON', ...params });
-  const response = await fetch(`https://api.tiny.com.br/api2/${endpoint}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-    body,
+  const previous = tokenQueues.get(token) || Promise.resolve();
+  const request = previous.catch(() => undefined).then(async () => {
+    const delay = Math.max(0, (nextRequestAt.get(token) || 0) - Date.now());
+    if (delay) await wait(delay);
+
+    const body = new URLSearchParams({ token, formato: 'JSON', ...params });
+    const response = await fetch(`https://api.tiny.com.br/api2/${endpoint}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body,
+    });
+    const reportedLimit = Number(response.headers.get('x-limit-api'));
+    if (Number.isFinite(reportedLimit) && reportedLimit > 0) tokenLimits.set(token, reportedLimit);
+    const limit = tokenLimits.get(token) || DEFAULT_API_LIMIT;
+    nextRequestAt.set(token, Date.now() + Math.ceil((MINUTE_MS / limit) * 1.08));
+
+    if (!response.ok) throw new Error(`Tiny respondeu com HTTP ${response.status}`);
+    const data = (await response.json()) as T;
+    if (data.retorno?.status !== 'OK' && !(endpoint === 'pedidos.pesquisa.php' && isEmptySearch(data))) {
+      throw new Error(tinyError(data));
+    }
+    return data;
   });
-  if (!response.ok) throw new Error(`Tiny respondeu com HTTP ${response.status}`);
-  const data = (await response.json()) as T;
-  if (data.retorno?.status !== 'OK' && !(endpoint === 'pedidos.pesquisa.php' && isEmptySearch(data))) {
-    throw new Error(tinyError(data));
-  }
-  return data;
+  tokenQueues.set(token, request.then(() => undefined, () => undefined));
+  return request;
 }
 
 async function listOrders(token: string, start: string, end: string) {
@@ -103,23 +125,50 @@ async function listOrders(token: string, start: string, end: string) {
   return [...byId.values()];
 }
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 async function getOrderDetails(token: string, orders: TinyOrderSummary[]) {
   const details: TinyOrder[] = [];
-  const batchSize = 3;
-  for (let index = 0; index < orders.length; index += batchSize) {
-    const batch = orders.slice(index, index + batchSize);
-    const results = await Promise.all(
-      batch.map(async (order) => {
-        const data = await tinyRequest<TinyEnvelope>('pedido.obter.php', token, { id: String(order.id) });
-        return data.retorno?.pedido;
-      }),
-    );
-    details.push(...results.filter((order): order is TinyOrder => Boolean(order)));
-    if (index + batchSize < orders.length) await wait(850);
+  for (const order of orders) {
+    const data = await tinyRequest<TinyEnvelope>('pedido.obter.php', token, { id: String(order.id) });
+    if (data.retorno?.pedido) details.push(data.retorno.pedido);
   }
   return details;
+}
+
+function cacheDuration(month: string) {
+  const now = new Date();
+  const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  return month === current ? 15 * 60_000 : 24 * 60 * 60_000;
+}
+
+async function loadStoreOrders(
+  store: Exclude<StoreId, 'all'>,
+  month: string,
+  token: string,
+  start: string,
+  end: string,
+) {
+  const key = `${store}:${month}`;
+  const cached = orderCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return { orders: cached.orders, stale: false };
+
+  let pending = inFlightLoads.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const orders = await listOrders(token, start, end);
+      const details = await getOrderDetails(token, orders);
+      orderCache.set(key, { orders: details, expiresAt: Date.now() + cacheDuration(month) });
+      return details;
+    })();
+    inFlightLoads.set(key, pending);
+    void pending.finally(() => inFlightLoads.delete(key)).catch(() => undefined);
+  }
+
+  try {
+    return { orders: await pending, stale: false };
+  } catch (error) {
+    if (cached) return { orders: cached.orders, stale: true };
+    throw error;
+  }
 }
 
 function numberValue(value: string | number | undefined) {
@@ -204,9 +253,9 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
       const token = env(config.env);
       if (!token) throw new Error(`A integração da loja ${config.label} ainda não foi configurada.`);
       try {
-        const orders = await listOrders(token, start, end);
-        const details = await getOrderDetails(token, orders);
-        return summarizeStore(store, details, collection);
+        const result = await loadStoreOrders(store, month, token, start, end);
+        if (result.stale) warnings.push(`${config.label}: exibindo a última atualização salva enquanto o Tiny se recupera`);
+        return summarizeStore(store, result.orders, collection);
       } catch (error) {
         warnings.push(`${config.label}: ${error instanceof Error ? error.message : 'erro de integração'}`);
         return summarizeStore(store, [], collection);

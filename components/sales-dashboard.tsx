@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Box, CalendarDays, CircleDollarSign, Layers3, PackageCheck, Palette, RefreshCw, Ruler, Store } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -77,16 +77,12 @@ export function SalesDashboard() {
   const [data, setData] = useState<SalesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const skipAutoLoad = useRef<string | null>(null);
   const months = useMemo(monthOptions, []);
 
-  const loadSales = useCallback(async (filters?: { month: string; store: StoreId; collection: CollectionId }) => {
-    const activeMonth = filters?.month || month;
-    const activeStore = filters?.store || store;
-    const activeCollection = filters?.collection || collection;
+  const loadSales = useCallback(async (filters: { month: string; store: StoreId; collection: CollectionId }) => {
     setLoading(true); setError(null);
     try {
-      const query = new URLSearchParams({ month: activeMonth, store: activeStore, collection: activeCollection });
+      const query = new URLSearchParams(filters);
       const response = await fetch(`/api/sales?${query}`, { cache: 'no-store' });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Não foi possível atualizar os dados.');
@@ -97,16 +93,11 @@ export function SalesDashboard() {
       setData(null);
       throw caught;
     } finally { setLoading(false); }
-  }, [month, store, collection]);
+  }, []);
 
   useEffect(() => {
-    const key = `${month}:${store}:${collection}`;
-    if (skipAutoLoad.current === key) {
-      skipAutoLoad.current = null;
-      return;
-    }
-    void loadSales().catch(() => undefined);
-  }, [loadSales, month, store, collection]);
+    void loadSales({ month: currentMonth(), store: 'all', collection: 'all' }).catch(() => undefined);
+  }, [loadSales]);
 
   useEffect(() => {
     const context = document.modelContext;
@@ -135,7 +126,6 @@ export function SalesDashboard() {
           throw new Error('Filtros inválidos. Use mês AAAA-MM, uma loja válida e coleção all ou 17.');
         }
         const next = { month: candidate.month!, store: candidate.store!, collection: candidate.collection! };
-        skipAutoLoad.current = `${next.month}:${next.store}:${next.collection}`;
         setMonth(next.month); setStore(next.store); setCollection(next.collection);
         const result = await loadSales(next);
         return { period: result.periodLabel, collection: result.collectionLabel, ...result.summary };
@@ -173,11 +163,11 @@ export function SalesDashboard() {
             <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><CalendarDays className="size-3.5" /> Mês</span><NativeSelect className="w-full" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Filtrar por mês">{months.map((option) => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}</NativeSelect></label>
             <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Store className="size-3.5" /> Loja</span><NativeSelect className="w-full" value={store} onChange={(event) => setStore(event.target.value as StoreId)} aria-label="Filtrar por loja"><NativeSelectOption value="all">Todas as lojas</NativeSelectOption><NativeSelectOption value="jardins">Jardins</NativeSelectOption><NativeSelectOption value="escritorio">Escritório</NativeSelectOption><NativeSelectOption value="jk">JK</NativeSelectOption></NativeSelect></label>
             <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><PackageCheck className="size-3.5" /> Coleção</span><NativeSelect className="w-full" value={collection} onChange={(event) => setCollection(event.target.value as CollectionId)} aria-label="Filtrar por coleção"><NativeSelectOption value="all">Sem filtro</NativeSelectOption><NativeSelectOption value="17">Coleção 17</NativeSelectOption></NativeSelect></label>
-            <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => void loadSales().catch(() => undefined)} disabled={loading} aria-label="Atualizar vendas"><RefreshCw className={loading ? 'animate-spin' : ''} /> Atualizar</Button>
+            <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => void loadSales({ month, store, collection }).catch(() => undefined)} disabled={loading} aria-label="Atualizar vendas"><RefreshCw className={loading ? 'animate-spin' : ''} /> Aplicar filtros</Button>
           </div>
         </section>
 
-        {error && <div role="alert" className="mt-6 flex items-start justify-between gap-4 rounded-2xl border border-[#e6b7b2] bg-[#fff3f1] px-4 py-3 text-sm text-[#8c2f28]"><p><span className="font-semibold">Não foi possível carregar as vendas.</span> {error}</p><button onClick={() => void loadSales().catch(() => undefined)} className="shrink-0 font-semibold underline underline-offset-4">Tentar novamente</button></div>}
+        {error && <div role="alert" className="mt-6 flex items-start justify-between gap-4 rounded-2xl border border-[#e6b7b2] bg-[#fff3f1] px-4 py-3 text-sm text-[#8c2f28]"><p><span className="font-semibold">Não foi possível carregar as vendas.</span> {error}</p><button onClick={() => void loadSales({ month, store, collection }).catch(() => undefined)} className="shrink-0 font-semibold underline underline-offset-4">Tentar novamente</button></div>}
         {data?.warnings?.length ? <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">Algumas lojas não responderam: {data.warnings.join(' • ')}</div> : null}
 
         <section aria-label="Indicadores principais" className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
