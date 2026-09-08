@@ -1,0 +1,104 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Boxes, Clock3, PackageCheck, RefreshCw, Search, Store, TrendingUp } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Skeleton } from '@/components/ui/skeleton';
+import type { TurnoverResponse, TurnoverStoreId } from '@/lib/turnover-types';
+
+const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+
+function SummaryCard({ label, value, detail, icon: Icon, tone = 'light', loading }: {
+  label: string;
+  value: string;
+  detail: string;
+  icon: typeof Boxes;
+  tone?: 'light' | 'dark' | 'lime';
+  loading: boolean;
+}) {
+  const tones = {
+    light: 'border-[#deded8] bg-white text-[#171817]',
+    dark: 'border-[#171817] bg-[#171817] text-white',
+    lime: 'border-[#cde553] bg-[#dffe68] text-[#171817]',
+  };
+  return <article className={`rounded-[1.35rem] border p-5 ${tones[tone]}`}>
+    <div className="flex items-start justify-between gap-3"><p className={`text-sm font-medium ${tone === 'dark' ? 'text-white/65' : 'text-[#676a63]'}`}>{label}</p><span className={`grid size-9 place-items-center rounded-full ${tone === 'dark' ? 'bg-white/10' : 'bg-black/[0.06]'}`}><Icon className="size-[1.1rem]" aria-hidden="true" /></span></div>
+    {loading ? <Skeleton className="mt-5 h-9 w-2/3 bg-current/10" /> : <p className="mt-5 text-[clamp(1.65rem,3vw,2.35rem)] font-semibold leading-none tracking-[-0.045em]">{value}</p>}
+    <p className={`mt-3 text-xs ${tone === 'dark' ? 'text-white/55' : 'text-[#74776f]'}`}>{detail}</p>
+  </article>;
+}
+
+export function InventoryTurnover({ active }: { active: boolean }) {
+  const [store, setStore] = useState<TurnoverStoreId>('all');
+  const [search, setSearch] = useState('');
+  const [data, setData] = useState<TurnoverResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  const load = useCallback(async (nextStore: TurnoverStoreId) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/turnover?store=${nextStore}`, { cache: 'no-store' });
+      const payload = await response.json() as TurnoverResponse | { error?: string };
+      if (!response.ok) throw new Error('error' in payload && payload.error ? payload.error : 'Não foi possível atualizar o giro de estoque.');
+      setData(payload as TurnoverResponse);
+      setLoaded(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Não foi possível atualizar o giro de estoque.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!active || loaded || loading) return;
+    const timer = window.setTimeout(() => void load('all'), 0);
+    return () => window.clearTimeout(timer);
+  }, [active, load, loaded, loading]);
+
+  const filteredRows = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase('pt-BR');
+    return data?.rows.filter((row) => !query || `${row.product} ${row.storeLabel}`.toLocaleLowerCase('pt-BR').includes(query)) || [];
+  }, [data, search]);
+
+  const summary = data?.summary;
+  return <div className="mx-auto max-w-[1480px] px-5 py-7 lg:px-10 lg:py-9">
+    <section className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+      <div><p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#777b72]">Estoque nas lojas</p><h1 className="max-w-3xl text-[clamp(2rem,4vw,3.6rem)] font-semibold leading-[0.98] tracking-[-0.055em]">Do envio à venda,<span className="text-[#81847c]"> peça por peça.</span></h1><p className="mt-4 max-w-2xl text-sm leading-6 text-[#666a62]">Cruza automaticamente as transferências da planilha com pedidos aprovados e faturados no Tiny. A primeira sincronização pode levar alguns minutos.</p></div>
+      <div className="grid gap-3 sm:grid-cols-[180px_minmax(220px,1fr)_auto] lg:min-w-[620px]">
+        <label htmlFor="turnover-store" className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Store className="size-3.5" /> Loja</span><NativeSelect id="turnover-store" className="w-full" value={store} onChange={(event) => setStore(event.target.value as TurnoverStoreId)}><NativeSelectOption value="all">Jardins + JK</NativeSelectOption><NativeSelectOption value="jardins">Jardins</NativeSelectOption><NativeSelectOption value="jk">JK</NativeSelectOption></NativeSelect></label>
+        <label htmlFor="turnover-search" className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Search className="size-3.5" /> Produto</span><Input id="turnover-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar produto, cor ou tamanho" /></label>
+        <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => void load(store)} disabled={loading}><RefreshCw className={loading ? 'animate-spin' : ''} /> Atualizar</Button>
+      </div>
+    </section>
+
+    {error ? <div role="alert" className="mt-6 rounded-2xl border border-[#e6b7b2] bg-[#fff3f1] px-4 py-3 text-sm text-[#8c2f28]"><span className="font-semibold">Não foi possível calcular o giro.</span> {error}</div> : null}
+    {data?.warnings?.length ? <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">Dados parciais do Tiny: {data.warnings.join(' • ')}</div> : null}
+
+    <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Resumo do giro de estoque">
+      <SummaryCard label="Peças enviadas" value={integer.format(summary?.sent || 0)} detail="Transferências para Jardins e JK" icon={PackageCheck} tone="dark" loading={loading} />
+      <SummaryCard label="Peças vendidas" value={integer.format(summary?.sold || 0)} detail="Peças enviadas que já foram vendidas" icon={TrendingUp} tone="lime" loading={loading} />
+      <SummaryCard label="Estoque atual" value={integer.format(summary?.currentStock || 0)} detail="Enviado menos vendido" icon={Boxes} loading={loading} />
+      <SummaryCard label="Taxa de giro" value={`${decimal.format(summary?.turnoverRate || 0)}%`} detail="Vendido dividido pelo enviado" icon={RefreshCw} loading={loading} />
+      <SummaryCard label="Tempo médio" value={summary?.averageDays == null ? '—' : `${decimal.format(summary.averageDays)} dias`} detail="Do envio até a venda (FIFO)" icon={Clock3} loading={loading} />
+    </section>
+
+    <section className="mt-5 overflow-hidden rounded-[1.5rem] border border-[#deded8] bg-white" aria-labelledby="turnover-table-title">
+      <div className="flex flex-col justify-between gap-2 border-b border-[#e5e6df] p-5 sm:flex-row sm:items-end sm:p-7"><div><h2 id="turnover-table-title" className="text-xl font-semibold tracking-[-0.035em]">Lista de envios e giro</h2><p className="mt-1 text-sm text-[#74776f]">{filteredRows.length} combinações de produto e loja</p></div><span className="text-xs text-[#777a72]">Planilha atualizada a cada 5 minutos</span></div>
+      <div className="overflow-x-auto">
+        <table aria-label="Produtos enviados, vendidos e giro por loja" className="w-full min-w-[900px] text-left text-sm">
+          <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]"><tr><th className="px-6 py-4 font-semibold">Produto</th><th className="px-4 py-4 font-semibold">Loja</th><th className="px-4 py-4 text-right font-semibold">Enviado</th><th className="px-4 py-4 text-right font-semibold">Vendido</th><th className="px-4 py-4 text-right font-semibold">Estoque atual</th><th className="px-4 py-4 text-right font-semibold">Taxa de giro</th><th className="px-6 py-4 text-right font-semibold">Dias para vender</th></tr></thead>
+          <tbody className="divide-y divide-[#ecece6]">
+            {loading && !data ? Array.from({ length: 8 }).map((_, index) => <tr key={index}>{Array.from({ length: 7 }).map((__, cell) => <td key={cell} className="px-4 py-4"><Skeleton className="h-5 w-full" /></td>)}</tr>) : filteredRows.length ? filteredRows.map((row) => <tr key={`${row.store}-${row.product}`} className="hover:bg-[#fafaf7]"><td className="px-6 py-4 font-medium">{row.product}</td><td className="px-4 py-4"><span className="rounded-full bg-[#f0f1eb] px-2.5 py-1 text-xs font-medium">{row.storeLabel}</span></td><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.sent)}</td><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.sold)}</td><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.currentStock)}</td><td className="px-4 py-4 text-right"><div className="ml-auto flex w-28 items-center justify-end gap-2"><progress aria-label={`Taxa de giro de ${row.product} na loja ${row.storeLabel}`} max={100} value={Math.min(row.turnoverRate, 100)} className="h-1.5 w-14 accent-[#171817]" /><span className="w-12 text-right font-semibold tabular-nums">{decimal.format(row.turnoverRate)}%</span></div></td><td className="px-6 py-4 text-right tabular-nums">{row.averageDays == null ? '—' : decimal.format(row.averageDays)}</td></tr>) : <tr><td colSpan={7} className="px-6 py-14 text-center text-[#74776f]">Nenhum produto encontrado.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row"><p>Vendas são atribuídas ao lote enviado mais antigo disponível (FIFO).</p><p>{data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(data.updatedAt))}` : 'Aguardando sincronização'}</p></footer>
+  </div>;
+}

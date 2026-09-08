@@ -7,6 +7,7 @@ import type {
   StoreId,
   StoreSale,
 } from './sales-types';
+import type { SoldItemEvent, TurnoverStoreId } from './turnover-types';
 
 type TinyItem = {
   codigo?: string;
@@ -341,4 +342,40 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
     collectionLabel: collection === '17' ? 'Coleção 17' : 'Todas as coleções',
     warnings: warnings.length ? warnings : undefined,
   };
+}
+
+export async function getSoldItemEvents(months: string[], storeFilter: TurnoverStoreId) {
+  const stores = (['jardins', 'jk'] as const).filter((store) => storeFilter === 'all' || store === storeFilter);
+  const warnings: string[] = [];
+  const results = await Promise.all(stores.flatMap((store) => months.map(async (month) => {
+    const [year, monthNumber] = month.split('-').map(Number);
+    const lastDay = new Date(year, monthNumber, 0).getDate();
+    const start = `01/${String(monthNumber).padStart(2, '0')}/${year}`;
+    const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
+    const config = STORE_CONFIG[store];
+    const token = env(config.env);
+    if (!token) {
+      warnings.push(`${config.label}: integração não configurada`);
+      return [] as SoldItemEvent[];
+    }
+    try {
+      const result = await loadStoreOrders(store, month, token, start, end);
+      if (result.stale) warnings.push(`${config.label}: usando a última atualização salva para ${month}`);
+      return result.orders.flatMap((order) => {
+        const [day, orderMonth, orderYear] = String(order.data_pedido || '').split('/').map(Number);
+        const date = new Date(orderYear, orderMonth - 1, day);
+        if (!day || !orderMonth || !orderYear || Number.isNaN(date.getTime())) return [];
+        return (order.itens || []).flatMap((wrapper) => {
+          const item = wrapper.item;
+          const quantity = numberValue(item.quantidade);
+          if (quantity <= 0 || !item.descricao) return [];
+          return [{ store, productKey: normalizeProductName(item.descricao), date, quantity } satisfies SoldItemEvent];
+        });
+      });
+    } catch (error) {
+      warnings.push(`${config.label} (${month}): ${error instanceof Error ? error.message : 'erro de integração'}`);
+      return [] as SoldItemEvent[];
+    }
+  })));
+  return { events: results.flat(), warnings };
 }

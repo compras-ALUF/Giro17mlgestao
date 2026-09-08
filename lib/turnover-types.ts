@@ -1,0 +1,41 @@
+export type TurnoverStoreId = 'all' | 'jardins' | 'jk';
+
+export type TurnoverRow = {
+  product: string;
+  store: Exclude<TurnoverStoreId, 'all'>;
+  storeLabel: string;
+  sent: number;
+  sold: number;
+  currentStock: number;
+  turnoverRate: number;
+  averageDays: number | null;
+};
+
+export type TurnoverResponse = {
+  summary: {
+    sent: number;
+    sold: number;
+    currentStock: number;
+    turnoverRate: number;
+    averageDays: number | null;
+  };
+  rows: TurnoverRow[];
+  sheetUpdatedAt: string;
+  updatedAt: string;
+  warnings?: string[];
+};
+
+export type Shipment = {
+  store: Exclude<TurnoverStoreId, 'all'>;
+  product: string;
+  productKey: string;
+  date: Date;
+  quantity: number;
+};
+
+export type SoldItemEvent = {
+  store: Exclude<TurnoverStoreId, 'all'>;
+  productKey: string;
+  date: Date;
+  quantity: number;
+};

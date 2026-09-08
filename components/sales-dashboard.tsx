@@ -1,10 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, Box, CalendarDays, CircleDollarSign, Layers3, PackageCheck, Palette, RefreshCw, Ruler, Store, Trophy, UserRound } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Box, CalendarDays, CircleDollarSign, Layers3, PackageCheck, Palette, RefreshCw, Ruler, ShoppingBag, Store, Trophy, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { InventoryTurnover } from '@/components/inventory-turnover';
 import type { CollectionId, SalesResponse, StoreId } from '@/lib/sales-types';
 
 declare global {
@@ -71,6 +73,7 @@ function EmptyChart() {
 }
 
 export function SalesDashboard() {
+  const [activeTab, setActiveTab] = useState('sales');
   const [month, setMonth] = useState(currentMonth);
   const [store, setStore] = useState<StoreId>('all');
   const [collection, setCollection] = useState<CollectionId>('all');
@@ -141,12 +144,17 @@ export function SalesDashboard() {
 
   return (
     <main className="min-h-screen bg-[#f4f4ef] text-[#171817]">
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(String(value))} className="gap-0">
       <header className="border-b border-[#dcddd6] bg-[#f4f4ef]/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1480px] items-center justify-between px-5 py-4 lg:px-10">
+        <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-3 px-5 py-4 lg:px-10">
           <div className="flex items-center gap-3">
             <span className="grid size-10 place-items-center rounded-full bg-[#151615] text-[#dffe68]"><Layers3 className="size-5" aria-hidden="true" /></span>
             <div><p className="text-lg font-semibold leading-tight tracking-[-0.03em]">Giro de Estoque</p><p className="text-xs text-[#74776f]">Visão consolidada de vendas</p></div>
           </div>
+          <TabsList className="order-3 h-10 w-full bg-[#e9eae3] p-1 sm:order-none sm:w-auto" aria-label="Áreas do sistema">
+            <TabsTrigger value="sales" className="px-4"><ShoppingBag aria-hidden="true" /> Vendas</TabsTrigger>
+            <TabsTrigger value="turnover" className="px-4"><RefreshCw aria-hidden="true" /> Giro de Estoque</TabsTrigger>
+          </TabsList>
           <div className="hidden items-center gap-2 rounded-full border border-[#dadbd4] bg-white px-3 py-2 text-xs text-[#62655e] sm:flex">
             <span className={`size-2 rounded-full ${error ? 'bg-[#dc5145]' : 'bg-[#83b934]'}`} />
             {error ? 'Integração indisponível' : loading ? 'Atualizando Tiny' : 'Tiny sincronizado'}
@@ -154,6 +162,7 @@ export function SalesDashboard() {
         </div>
       </header>
 
+      <TabsContent value="sales" className="mt-0">
       <div className="mx-auto max-w-[1480px] px-5 py-7 lg:px-10 lg:py-9">
         <section className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
@@ -238,6 +247,9 @@ export function SalesDashboard() {
 
         <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row"><p>Valores calculados a partir dos itens dos pedidos aprovados e faturados.</p><p>{data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(data.updatedAt))}` : 'Aguardando sincronização'}</p></footer>
       </div>
+      </TabsContent>
+      <TabsContent value="turnover" className="mt-0"><InventoryTurnover active={activeTab === 'turnover'} /></TabsContent>
+      </Tabs>
     </main>
   );
 }
