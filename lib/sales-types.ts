@@ -25,10 +25,18 @@ export type StoreSale = {
   orders: number;
 };
 
+export type SellerSale = {
+  name: string;
+  pieces: number;
+  revenue: number;
+  orders: number;
+};
+
 export type SalesResponse = {
   summary: SalesSummary;
   products: ProductSale[];
   stores: StoreSale[];
+  sellers: SellerSale[];
   updatedAt: string;
   periodLabel: string;
   collectionLabel: string;

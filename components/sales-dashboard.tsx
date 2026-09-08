@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, Box, CalendarDays, CircleDollarSign, Layers3, PackageCheck, Palette, RefreshCw, Ruler, Store } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Box, CalendarDays, CircleDollarSign, Layers3, PackageCheck, Palette, RefreshCw, Ruler, Store, Trophy, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -137,6 +137,7 @@ export function SalesDashboard() {
   const summary = data?.summary;
   const maxProductQuantity = Math.max(...(data?.products.map((product) => product.quantity) || [1]), 1);
   const maxStoreRevenue = Math.max(...(data?.stores.map((item) => item.revenue) || [1]), 1);
+  const maxSellerRevenue = Math.max(...(data?.sellers.map((seller) => seller.revenue) || [1]), 1);
 
   return (
     <main className="min-h-screen bg-[#f4f4ef] text-[#171817]">
@@ -193,6 +194,46 @@ export function SalesDashboard() {
             ) : <div className="mt-8"><EmptyChart /></div>}
             <div className="mt-6 flex items-center justify-between border-t border-[#e8e8e2] pt-5 text-xs text-[#777a72]"><span>{data?.periodLabel || 'Período selecionado'}</span><span className="flex items-center gap-1"><ArrowDownRight className="size-3.5" /> Aprovados + Faturados</span></div>
           </article>
+        </section>
+
+        <section className="mt-5 rounded-[1.5rem] border border-[#deded8] bg-white p-5 sm:p-7" aria-labelledby="seller-ranking-title">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="grid size-9 place-items-center rounded-full bg-[#dffe68]"><Trophy className="size-4" aria-hidden="true" /></span>
+                <h2 id="seller-ranking-title" className="text-xl font-semibold tracking-[-0.035em]">Performance dos vendedores</h2>
+              </div>
+              <p className="mt-2 text-sm text-[#74776f]">Peças vendidas e receita gerada dentro dos filtros aplicados</p>
+            </div>
+            <span className="rounded-full bg-[#f0f1eb] px-3 py-1.5 text-xs font-medium text-[#62655e]">Ordenado por receita</span>
+          </div>
+
+          {loading ? (
+            <div className="mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-28 w-full rounded-2xl" />)}</div>
+          ) : data?.sellers.length ? (
+            <div className="mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {data.sellers.map((seller, index) => (
+                <article key={seller.name} className={`relative overflow-hidden rounded-2xl border p-4 ${index === 0 ? 'border-[#cfe557] bg-[#f7ffd9]' : 'border-[#e3e4dd] bg-[#f8f8f4]'}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className={`grid size-10 shrink-0 place-items-center rounded-full ${index ===0 ? 'bg-[#171817] text-[#dffe68]' : 'bg-white text-[#555950]'}`}>
+                        {index === 0 ? <Trophy className="size-4" aria-hidden="true" /> : <UserRound className="size-4" aria-hidden="true" />}
+                      </span>
+                      <div className="min-w-0"><p className="truncate font-semibold">{seller.name}</p><p className="text-xs text-[#777a72]">{seller.orders} {seller.orders === 1 ? 'pedido' : 'pedidos'}</p></div>
+                    </div>
+                    <span className="text-sm font-semibold tabular-nums text-[#a0a39a]">#{index + 1}</span>
+                  </div>
+                  <div className="mt-5 grid grid-cols-2 gap-3">
+                    <div><p className="text-xs text-[#777a72]">Peças vendidas</p><p className="mt-1 text-xl font-semibold tabular-nums">{integer.format(seller.pieces)}</p></div>
+                    <div className="text-right"><p className="text-xs text-[#777a72]">Total gerado</p><p className="mt-1 text-xl font-semibold tabular-nums">{currency.format(seller.revenue)}</p></div>
+                  </div>
+                  <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-black/[0.07]"><div className="h-full rounded-full bg-[#171817]" style={{ width: `${Math.max((seller.revenue / maxSellerRevenue) * 100, 3)}%` }} /></div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-7"><EmptyChart /></div>
+          )}
         </section>
 
         <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row"><p>Valores calculados a partir dos itens dos pedidos aprovados e faturados.</p><p>{data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(data.updatedAt))}` : 'Aguardando sincronização'}</p></footer>

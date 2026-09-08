@@ -2,6 +2,7 @@ import { isCollection17Product, normalizeProductName } from './collection-17';
 import type {
   CollectionId,
   ProductSale,
+  SellerSale,
   SalesResponse,
   StoreId,
   StoreSale,
@@ -24,6 +25,8 @@ type TinyOrderSummary = {
 
 type TinyOrder = TinyOrderSummary & {
   itens?: Array<{ item: TinyItem }>;
+  id_vendedor?: string | number;
+  nome_vendedor?: string;
 };
 
 type TinyEnvelope = {
@@ -204,6 +207,7 @@ function summarizeStore(store: Exclude<StoreId, 'all'>, orders: TinyOrder[], col
   const numericSizes: number[] = [];
   const letterSizes: number[] = [];
   const colors = new Map<string, number>();
+  const sellers = new Map<string, { name: string; pieces: number; revenue: number; orderIds: Set<string> }>();
 
   for (const order of orders) {
     for (const wrapper of order.itens || []) {
@@ -230,10 +234,17 @@ function summarizeStore(store: Exclude<StoreId, 'all'>, orders: TinyOrder[], col
       }
       const color = extractColor(item);
       if (color) colors.set(color, (colors.get(color) || 0) + quantity);
+      const sellerName = order.nome_vendedor?.trim() || 'Sem vendedor informado';
+      const sellerKey = normalizeProductName(sellerName);
+      const seller = sellers.get(sellerKey) || { name: sellerName, pieces: 0, revenue: 0, orderIds: new Set<string>() };
+      seller.pieces += quantity;
+      seller.revenue += itemRevenue;
+      seller.orderIds.add(String(order.id));
+      sellers.set(sellerKey, seller);
     }
   }
 
-  return { store, revenue, pieces, orders: orderIds.size, products, numericSizes, letterSizes, colors };
+  return { store, revenue, pieces, orders: orderIds.size, products, numericSizes, letterSizes, colors, sellers };
 }
 
 export async function getSales(month: string, storeFilter: StoreId, collection: CollectionId): Promise<SalesResponse> {
@@ -276,6 +287,7 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
     : -1;
   const colorTotals = new Map<string, number>();
   const productTotals = new Map<string, { quantity: number; revenue: number }>();
+  const sellerTotals = new Map<string, { name: string; pieces: number; revenue: number; orders: number }>();
   for (const summary of summaries) {
     for (const [color, quantity] of summary.colors) colorTotals.set(color, (colorTotals.get(color) || 0) + quantity);
     for (const [name, values] of summary.products) {
@@ -283,6 +295,13 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
       current.quantity += values.quantity;
       current.revenue += values.revenue;
       productTotals.set(name, current);
+    }
+    for (const [key, seller] of summary.sellers) {
+      const current = sellerTotals.get(key) || { name: seller.name, pieces: 0, revenue: 0, orders: 0 };
+      current.pieces += seller.pieces;
+      current.revenue += seller.revenue;
+      current.orders += seller.orderIds.size;
+      sellerTotals.set(key, current);
     }
   }
   const topColor = [...colorTotals.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'Não informada';
@@ -297,6 +316,8 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
     pieces: summary.pieces,
     orders: summary.orders,
   }));
+  const sellers: SellerSale[] = [...sellerTotals.values()]
+    .sort((a, b) => b.revenue - a.revenue || b.pieces - a.pieces);
   const periodLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(
     new Date(year, monthNumber - 1, 1),
   );
@@ -314,6 +335,7 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
     },
     products,
     stores: storeSales,
+    sellers,
     updatedAt: new Date().toISOString(),
     periodLabel,
     collectionLabel: collection === '17' ? 'Coleção 17' : 'Todas as coleções',
