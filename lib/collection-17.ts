@@ -126,6 +126,16 @@ const COLLECTION_17_DISPLAY_NAMES = new Map(
   COLLECTION_17_NAMES.map((product) => [normalizeProductName(product), product]),
 );
 
+const PRODUCT_COLORS = [
+  'OFF ALUF', 'ROSA SECO', 'P&B', 'MARINHO', 'TERRACOTA', 'PISTACHE',
+  'VERMELHO', 'MILITAR', 'MARFIM', 'DOURADO', 'PAPIRO', 'TABACO',
+  'ROYAL', 'PRATA', 'PRETO', 'CORAL', 'CRU',
+];
+
+const NORMALIZED_COLORS = PRODUCT_COLORS
+  .map((color) => ({ color, normalized: normalizeProductName(color) }))
+  .sort((a, b) => b.normalized.length - a.normalized.length);
+
 export const COLLECTION_17 = Array.from(COLLECTION_17_DISPLAY_NAMES.keys())
   .sort((a, b) => b.length - a.length);
 
@@ -149,6 +159,37 @@ export function collection17BaseProductName(description: string) {
     containsProductTokens(normalized, candidate),
   );
   return product ? COLLECTION_17_DISPLAY_NAMES.get(product) || product : null;
+}
+
+export function collection17ProductIdentity(description: string) {
+  const normalized = normalizeProductName(description);
+  const normalizedProduct = COLLECTION_17.find((candidate) =>
+    containsProductTokens(normalized, candidate),
+  );
+  if (!normalizedProduct) return null;
+
+  const remainingTokens = normalized.split(' ');
+  let searchFrom = 0;
+  for (const token of normalizedProduct.split(' ')) {
+    const tokenIndex = remainingTokens.indexOf(token, searchFrom);
+    if (tokenIndex >= 0) {
+      remainingTokens[tokenIndex] = '';
+      searchFrom = tokenIndex + 1;
+    }
+  }
+  const variantTokens = remainingTokens.filter(Boolean);
+  while (/^(?:XGG|GG|PP|P|M|G|U|3[2468]|4[02468]|5[0246])$/.test(variantTokens.at(-1) || '')) {
+    variantTokens.pop();
+  }
+  const remainder = variantTokens.join(' ');
+  const color = NORMALIZED_COLORS.find(({ normalized: candidate }) =>
+    remainder === candidate || remainder.includes(candidate),
+  )?.color || 'Sem cor';
+
+  return {
+    product: COLLECTION_17_DISPLAY_NAMES.get(normalizedProduct) || normalizedProduct,
+    color,
+  };
 }
 
 export function isCollection17Product(description: string) {

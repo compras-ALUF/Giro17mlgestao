@@ -1,6 +1,6 @@
 import { getShipments } from './shipments';
 import { displayProductName, getSoldItemEventsForPeriod } from './tiny';
-import { collection17BaseProductName, normalizeProductName } from './collection-17';
+import { collection17ProductIdentity, normalizeProductName } from './collection-17';
 import { readPersistentCache, writePersistentCache } from './persistent-cache';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
@@ -108,29 +108,34 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   })));
   const warnings = slices.flatMap((slice) => slice.cached?.warnings || []);
 
-  const shipmentGroups = new Map<string, { product: string; items: Shipment[] }>();
+  const shipmentGroups = new Map<string, { product: string; color: string; items: Shipment[] }>();
   const saleGroups = new Map<string, SoldItemEvent[]>();
   for (const item of shipments) {
-    const product = collection17BaseProductName(item.product) || displayProductName(item.product);
-    const key = `${item.store}|${normalizeProductName(product)}`;
-    const group = shipmentGroups.get(key) || { product, items: [] };
+    const identity = collection17ProductIdentity(item.product);
+    const product = identity?.product || displayProductName(item.product);
+    const color = identity?.color || 'Sem cor';
+    const key = `${item.store}|${normalizeProductName(product)}|${normalizeProductName(color)}`;
+    const group = shipmentGroups.get(key) || { product, color, items: [] };
     group.items.push(item);
     shipmentGroups.set(key, group);
   }
   for (const item of events) {
-    const product = collection17BaseProductName(item.productKey) || displayProductName(item.productKey);
-    const key = `${item.store}|${normalizeProductName(product)}`;
+    const identity = collection17ProductIdentity(item.productKey);
+    const product = identity?.product || displayProductName(item.productKey);
+    const color = identity?.color || 'Sem cor';
+    const key = `${item.store}|${normalizeProductName(product)}|${normalizeProductName(color)}`;
     saleGroups.set(key, [...(saleGroups.get(key) || []), item]);
   }
 
   const rows: TurnoverRow[] = [...shipmentGroups.entries()].map(([key, group]) => {
-    const { items, product } = group;
+    const { items, product, color } = group;
     const sent = items.reduce((sum, item) => sum + item.quantity, 0);
     const result = fifoResult(items, saleGroups.get(key) || []);
     const store = items[0].store;
     return {
       product,
       baseProduct: product,
+      color,
       store,
       storeLabel: STORE_LABELS[store],
       sent,
