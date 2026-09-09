@@ -43,11 +43,26 @@ export function InventoryTurnover({ active }: { active: boolean }) {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`/api/turnover?store=${nextStore}${forceRefresh ? '&refresh=1' : ''}`, { cache: 'no-store' });
+      const response = await fetch(`/api/turnover?store=${nextStore}`, { cache: 'no-store' });
       const payload = await response.json() as TurnoverResponse | { error?: string };
       if (!response.ok) throw new Error('error' in payload && payload.error ? payload.error : 'Não foi possível atualizar o giro de estoque.');
-      setData(payload as TurnoverResponse);
+      let result = payload as TurnoverResponse;
+      setData(result);
       setLoaded(true);
+      const pending = forceRefresh ? result.syncPlan || [] : result.pendingSyncs || [];
+      for (const slice of pending) {
+        const syncResponse = await fetch('/api/turnover/sync', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ...slice, force: forceRefresh }),
+        });
+        if (!syncResponse.ok) continue;
+        const refreshed = await fetch(`/api/turnover?store=${nextStore}`, { cache: 'no-store' });
+        if (refreshed.ok) {
+          result = await refreshed.json() as TurnoverResponse;
+          setData(result);
+        }
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Não foi possível atualizar o giro de estoque.');
     } finally {
@@ -78,7 +93,7 @@ export function InventoryTurnover({ active }: { active: boolean }) {
     </section>
 
     {error ? <div role="alert" className="mt-6 rounded-2xl border border-[#e6b7b2] bg-[#fff3f1] px-4 py-3 text-sm text-[#8c2f28]"><span className="font-semibold">Não foi possível calcular o giro.</span> {error}</div> : null}
-    {data?.warnings?.length ? <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">Dados parciais do Tiny: {data.warnings.join(' • ')}</div> : null}
+    {data?.pendingSyncs?.length ? <div className="mt-6 rounded-2xl border border-[#b8d2e8] bg-[#f0f8ff] px-4 py-3 text-sm text-[#285777]">Sincronização inicial em andamento: {data.pendingSyncs.length} {data.pendingSyncs.length === 1 ? 'período restante' : 'períodos restantes'}. Os resultados já concluídos foram salvos.</div> : data?.warnings?.length ? <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">Dados parciais do Tiny: {data.warnings.join(' • ')}</div> : null}
 
     <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Resumo do giro de estoque">
       <SummaryCard label="Peças enviadas" value={integer.format(summary?.sent || 0)} detail="Transferências para Jardins e JK" icon={PackageCheck} tone="dark" loading={loading} />

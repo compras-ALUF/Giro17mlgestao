@@ -24,6 +24,14 @@ export type TurnoverResponse = {
   sheetUpdatedAt: string;
   updatedAt: string;
   warnings?: string[];
+  pendingSyncs?: Array<{
+    store: Exclude<TurnoverStoreId, 'all'>;
+    month: string;
+  }>;
+  syncPlan?: Array<{
+    store: Exclude<TurnoverStoreId, 'all'>;
+    month: string;
+  }>;
 };
 
 export type Shipment = {

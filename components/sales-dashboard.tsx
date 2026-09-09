@@ -132,6 +132,10 @@ export function SalesDashboard() {
         .then(async (response) => {
           const payload = await response.json() as TurnoverResponse | { error?: string };
           if (!response.ok) throw new Error('error' in payload ? payload.error : 'Estoque indisponível');
+          if ((payload as TurnoverResponse).pendingSyncs?.length) {
+            setStockByProduct({});
+            return;
+          }
           const stock: Record<string, number> = {};
           for (const row of (payload as TurnoverResponse).rows) {
             const key = normalizeProductName(row.baseProduct || row.product);

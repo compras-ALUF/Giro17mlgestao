@@ -56,12 +56,29 @@ function fifoResult(shipments: Shipment[], sales: SoldItemEvent[]) {
   return { sold, weightedDays };
 }
 
-export async function getTurnover(storeFilter: TurnoverStoreId, forceRefresh = false): Promise<TurnoverResponse> {
-  const cacheKey = `turnover:${storeFilter}`;
+type CachedSalesSlice = {
+  events: Array<Omit<SoldItemEvent, 'date'> & { date: string }>;
+  warnings: string[];
+  updatedAt: string;
+};
+
+export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, month: string, forceRefresh = false) {
+  const key = `turnover-events:${store}:${month}`;
   if (!forceRefresh) {
-    const cached = await readPersistentCache<TurnoverResponse>(cacheKey);
+    const cached = await readPersistentCache<CachedSalesSlice>(key);
     if (cached) return cached;
   }
+  const result = await getSoldItemEvents([month], store);
+  const slice: CachedSalesSlice = {
+    events: result.events.map((event) => ({ ...event, date: event.date.toISOString() })),
+    warnings: result.warnings,
+    updatedAt: new Date().toISOString(),
+  };
+  await writePersistentCache(key, slice);
+  return slice;
+}
+
+export async function getTurnover(storeFilter: TurnoverStoreId): Promise<TurnoverResponse> {
   const sheet = await getShipments();
   const shipments = sheet.shipments.filter((item) => storeFilter === 'all' || item.store === storeFilter);
   if (!shipments.length) {
@@ -69,7 +86,18 @@ export async function getTurnover(storeFilter: TurnoverStoreId, forceRefresh = f
   }
   const earliest = new Date(Math.min(...shipments.map((item) => item.date.getTime())));
   const months = monthsBetween(earliest, new Date());
-  const salesResult = await getSoldItemEvents(months, storeFilter);
+  const stores = (['jardins', 'jk'] as const).filter((store) => storeFilter === 'all' || store === storeFilter);
+  const slices = await Promise.all(stores.flatMap((store) => months.map(async (month) => ({
+    store,
+    month,
+    cached: await readPersistentCache<CachedSalesSlice>(`turnover-events:${store}:${month}`),
+  }))));
+  const pendingSyncs = slices.filter((slice) => !slice.cached).map(({ store, month }) => ({ store, month }));
+  const events: SoldItemEvent[] = slices.flatMap((slice) => (slice.cached?.events || []).map((event) => ({
+    ...event,
+    date: new Date(event.date),
+  })));
+  const warnings = slices.flatMap((slice) => slice.cached?.warnings || []);
 
   const shipmentGroups = new Map<string, Shipment[]>();
   const saleGroups = new Map<string, SoldItemEvent[]>();
@@ -77,7 +105,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId, forceRefresh = f
     const key = `${item.store}|${item.productKey}`;
     shipmentGroups.set(key, [...(shipmentGroups.get(key) || []), item]);
   }
-  for (const item of salesResult.events) {
+  for (const item of events) {
     const key = `${item.store}|${item.productKey}`;
     saleGroups.set(key, [...(saleGroups.get(key) || []), item]);
   }
@@ -104,14 +132,9 @@ export async function getTurnover(storeFilter: TurnoverStoreId, forceRefresh = f
     rows,
     sheetUpdatedAt: sheet.updatedAt,
     updatedAt: new Date().toISOString(),
-    warnings: salesResult.warnings.length ? salesResult.warnings : undefined,
+    warnings: warnings.length ? warnings : undefined,
+    pendingSyncs: pendingSyncs.length ? pendingSyncs : undefined,
+    syncPlan: slices.map(({ store, month }) => ({ store, month })),
   };
-  await writePersistentCache(cacheKey, response);
-  if (storeFilter === 'all') {
-    await Promise.all((['jardins', 'jk'] as const).map((store) => {
-      const storeRows = rows.filter((row) => row.store === store);
-      return writePersistentCache(`turnover:${store}`, { ...response, rows: storeRows, summary: summarizeRows(storeRows) });
-    }));
-  }
   return response;
 }
