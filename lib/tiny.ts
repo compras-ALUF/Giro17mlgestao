@@ -344,38 +344,28 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
   };
 }
 
-export async function getSoldItemEvents(months: string[], storeFilter: TurnoverStoreId) {
-  const stores = (['jardins', 'jk'] as const).filter((store) => storeFilter === 'all' || store === storeFilter);
+export async function getSoldItemEventsForPeriod(
+  store: Exclude<TurnoverStoreId, 'all'>,
+  periodKey: string,
+  start: string,
+  end: string,
+) {
   const warnings: string[] = [];
-  const results = await Promise.all(stores.flatMap((store) => months.map(async (month) => {
-    const [year, monthNumber] = month.split('-').map(Number);
-    const lastDay = new Date(year, monthNumber, 0).getDate();
-    const start = `01/${String(monthNumber).padStart(2, '0')}/${year}`;
-    const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
-    const config = STORE_CONFIG[store];
-    const token = env(config.env);
-    if (!token) {
-      warnings.push(`${config.label}: integração não configurada`);
-      return [] as SoldItemEvent[];
-    }
-    try {
-      const result = await loadStoreOrders(store, month, token, start, end);
-      if (result.stale) warnings.push(`${config.label}: usando a última atualização salva para ${month}`);
-      return result.orders.flatMap((order) => {
-        const [day, orderMonth, orderYear] = String(order.data_pedido || '').split('/').map(Number);
-        const date = new Date(orderYear, orderMonth - 1, day);
-        if (!day || !orderMonth || !orderYear || Number.isNaN(date.getTime())) return [];
-        return (order.itens || []).flatMap((wrapper) => {
-          const item = wrapper.item;
-          const quantity = numberValue(item.quantidade);
-          if (quantity <= 0 || !item.descricao) return [];
-          return [{ store, productKey: normalizeProductName(item.descricao), date, quantity } satisfies SoldItemEvent];
-        });
+  const config = STORE_CONFIG[store];
+  const token = env(config.env);
+  if (!token) throw new Error(`A integração da loja ${config.label} ainda não foi configurada.`);
+  const result = await loadStoreOrders(store, periodKey, token, start, end);
+  if (result.stale) warnings.push(`${config.label}: usando a última atualização salva para ${periodKey}`);
+  const events = result.orders.flatMap((order) => {
+    const [day, orderMonth, orderYear] = String(order.data_pedido || '').split('/').map(Number);
+    const date = new Date(orderYear, orderMonth - 1, day);
+    if (!day || !orderMonth || !orderYear || Number.isNaN(date.getTime())) return [];
+    return (order.itens || []).flatMap((wrapper) => {
+      const item = wrapper.item;
+      const quantity = numberValue(item.quantidade);
+      if (quantity <= 0 || !item.descricao) return [];
+      return [{ store, productKey: normalizeProductName(item.descricao), date, quantity } satisfies SoldItemEvent];
       });
-    } catch (error) {
-      warnings.push(`${config.label} (${month}): ${error instanceof Error ? error.message : 'erro de integração'}`);
-      return [] as SoldItemEvent[];
-    }
-  })));
-  return { events: results.flat(), warnings };
+  });
+  return { events, warnings };
 }

@@ -1,5 +1,5 @@
 import { getShipments } from './shipments';
-import { displayProductName, getSoldItemEvents } from './tiny';
+import { displayProductName, getSoldItemEventsForPeriod } from './tiny';
 import { readPersistentCache, writePersistentCache } from './persistent-cache';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
@@ -68,7 +68,15 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
     const cached = await readPersistentCache<CachedSalesSlice>(key);
     if (cached) return cached;
   }
-  const result = await getSoldItemEvents([month], store);
+  const sheet = await getShipments();
+  const storeShipments = sheet.shipments.filter((item) => item.store === store);
+  const firstShipment = new Date(Math.min(...storeShipments.map((item) => item.date.getTime())));
+  const [year, monthNumber] = month.split('-').map(Number);
+  const firstDay = monthKey(firstShipment) === month ? firstShipment.getDate() : 1;
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  const start = `${String(firstDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
+  const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
+  const result = await getSoldItemEventsForPeriod(store, `${month}:${firstDay}`, start, end);
   const slice: CachedSalesSlice = {
     events: result.events.map((event) => ({ ...event, date: event.date.toISOString() })),
     warnings: result.warnings,
