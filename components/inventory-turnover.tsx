@@ -81,7 +81,20 @@ export function InventoryTurnover({ active }: { active: boolean }) {
     return data?.rows.filter((row) => !query || `${row.product} ${row.storeLabel}`.toLocaleLowerCase('pt-BR').includes(query)) || [];
   }, [data, search]);
 
-  const summary = data?.summary;
+  const summary = useMemo(() => {
+    if (!data) return undefined;
+    const sent = filteredRows.reduce((sum, row) => sum + row.sent, 0);
+    const sold = filteredRows.reduce((sum, row) => sum + row.sold, 0);
+    const weightedDays = filteredRows.reduce((sum, row) => sum + (row.averageDays || 0) * row.sold, 0);
+    return {
+      sent,
+      sold,
+      currentStock: Math.max(sent - sold, 0),
+      turnoverRate: sent ? (sold / sent) * 100 : 0,
+      averageDays: sold ? weightedDays / sold : null,
+    };
+  }, [data, filteredRows]);
+  const searchActive = Boolean(search.trim());
   return <div className="mx-auto max-w-[1480px] px-5 py-7 lg:px-10 lg:py-9">
     <section className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
       <div><p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#777b72]">Estoque nas lojas</p><h1 className="max-w-3xl text-[clamp(2rem,4vw,3.6rem)] font-semibold leading-[0.98] tracking-[-0.055em]">Do envio à venda,<span className="text-[#81847c]"> peça por peça.</span></h1><p className="mt-4 max-w-2xl text-sm leading-6 text-[#666a62]">Cruza automaticamente as transferências da planilha com pedidos aprovados e faturados no Tiny. A primeira sincronização pode levar alguns minutos.</p></div>
@@ -96,11 +109,11 @@ export function InventoryTurnover({ active }: { active: boolean }) {
     {data?.pendingSyncs?.length ? <div className="mt-6 rounded-2xl border border-[#b8d2e8] bg-[#f0f8ff] px-4 py-3 text-sm text-[#285777]">Sincronização inicial em andamento: {data.pendingSyncs.length} {data.pendingSyncs.length === 1 ? 'período restante' : 'períodos restantes'}. Os resultados já concluídos foram salvos.</div> : data?.warnings?.length ? <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">Dados parciais do Tiny: {data.warnings.join(' • ')}</div> : null}
 
     <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Resumo do giro de estoque">
-      <SummaryCard label="Peças enviadas" value={integer.format(summary?.sent || 0)} detail="Transferências para Jardins e JK" icon={PackageCheck} tone="dark" loading={loading} />
-      <SummaryCard label="Peças vendidas" value={integer.format(summary?.sold || 0)} detail="Peças enviadas que já foram vendidas" icon={TrendingUp} tone="lime" loading={loading} />
-      <SummaryCard label="Estoque atual" value={integer.format(summary?.currentStock || 0)} detail="Enviado menos vendido" icon={Boxes} loading={loading} />
-      <SummaryCard label="Taxa de giro" value={`${decimal.format(summary?.turnoverRate || 0)}%`} detail="Vendido dividido pelo enviado" icon={RefreshCw} loading={loading} />
-      <SummaryCard label="Tempo médio" value={summary?.averageDays == null ? '—' : `${decimal.format(summary.averageDays)} dias`} detail="Do envio até a venda (FIFO)" icon={Clock3} loading={loading} />
+      <SummaryCard label="Peças enviadas" value={integer.format(summary?.sent || 0)} detail={searchActive ? 'Transferências dos produtos encontrados' : 'Transferências para Jardins e JK'} icon={PackageCheck} tone="dark" loading={loading} />
+      <SummaryCard label="Peças vendidas" value={integer.format(summary?.sold || 0)} detail={searchActive ? 'Vendas dos produtos encontrados' : 'Peças enviadas que já foram vendidas'} icon={TrendingUp} tone="lime" loading={loading} />
+      <SummaryCard label="Estoque atual" value={integer.format(summary?.currentStock || 0)} detail={searchActive ? 'Estoque dos produtos encontrados' : 'Enviado menos vendido'} icon={Boxes} loading={loading} />
+      <SummaryCard label="Taxa de giro" value={`${decimal.format(summary?.turnoverRate || 0)}%`} detail={searchActive ? 'Giro calculado sobre a busca' : 'Vendido dividido pelo enviado'} icon={RefreshCw} loading={loading} />
+      <SummaryCard label="Tempo médio" value={summary?.averageDays == null ? '—' : `${decimal.format(summary.averageDays)} dias`} detail={searchActive ? 'Tempo médio dos produtos encontrados' : 'Do envio até a venda (FIFO)'} icon={Clock3} loading={loading} />
     </section>
 
     <section className="mt-5 overflow-hidden rounded-[1.5rem] border border-[#deded8] bg-white" aria-labelledby="turnover-table-title">
