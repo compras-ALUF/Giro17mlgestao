@@ -192,7 +192,7 @@ function extractColor(item: TinyItem) {
   return COLORS.find((color) => source.includes(` ${color} `) || source.endsWith(` ${color}`)) || null;
 }
 
-function displayProductName(description: string) {
+export function displayProductName(description: string) {
   let name = description.replace(/\s*-\s*(?:XGG|GG|PP|P|M|G|U|3[2468]|4[02468]|5[0246])\s*$/i, '').trim();
   const normalized = normalizeProductName(name);
   const color = COLORS.find((candidate) => normalized.endsWith(` ${candidate}`));

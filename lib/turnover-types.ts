@@ -2,6 +2,7 @@ export type TurnoverStoreId = 'all' | 'jardins' | 'jk';
 
 export type TurnoverRow = {
   product: string;
+  baseProduct: string;
   store: Exclude<TurnoverStoreId, 'all'>;
   storeLabel: string;
   sent: number;

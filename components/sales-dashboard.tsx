@@ -1,13 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Box, CalendarDays, CircleDollarSign, Layers3, PackageCheck, Palette, RefreshCw, Ruler, ShoppingBag, Store, Trophy, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InventoryTurnover } from '@/components/inventory-turnover';
+import { normalizeProductName } from '@/lib/collection-17';
 import type { CollectionId, SalesResponse, StoreId } from '@/lib/sales-types';
+import type { TurnoverResponse } from '@/lib/turnover-types';
 
 declare global {
   interface Document {
@@ -80,6 +82,10 @@ export function SalesDashboard() {
   const [data, setData] = useState<SalesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [appliedStore, setAppliedStore] = useState<StoreId>('all');
+  const [stockByProduct, setStockByProduct] = useState<Record<string, number>>({});
+  const [stockLoading, setStockLoading] = useState(false);
+  const stockCache = useRef(new Map<string, Record<string, number>>());
   const months = useMemo(monthOptions, []);
 
   const loadSales = useCallback(async (filters: { month: string; store: StoreId; collection: CollectionId }) => {
@@ -90,6 +96,7 @@ export function SalesDashboard() {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Não foi possível atualizar os dados.');
       setData(payload as SalesResponse);
+      setAppliedStore(filters.store);
       return payload as SalesResponse;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Não foi possível atualizar os dados.');
@@ -99,8 +106,52 @@ export function SalesDashboard() {
   }, []);
 
   useEffect(() => {
-    void loadSales({ month: currentMonth(), store: 'all', collection: 'all' }).catch(() => undefined);
+    const timer = window.setTimeout(() => {
+      void loadSales({ month: currentMonth(), store: 'all', collection: 'all' }).catch(() => undefined);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadSales]);
+
+  useEffect(() => {
+    if (!data || activeTab !== 'sales') return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      if (appliedStore === 'escritorio') {
+        setStockByProduct({});
+        setStockLoading(false);
+        return;
+      }
+      const cached = stockCache.current.get(appliedStore);
+      if (cached) {
+        setStockByProduct(cached);
+        setStockLoading(false);
+        return;
+      }
+      setStockLoading(true);
+      void fetch(`/api/turnover?store=${appliedStore}`, { cache: 'no-store', signal: controller.signal })
+        .then(async (response) => {
+          const payload = await response.json() as TurnoverResponse | { error?: string };
+          if (!response.ok) throw new Error('error' in payload ? payload.error : 'Estoque indisponível');
+          const stock: Record<string, number> = {};
+          for (const row of (payload as TurnoverResponse).rows) {
+            const key = normalizeProductName(row.baseProduct || row.product);
+            stock[key] = (stock[key] || 0) + row.currentStock;
+          }
+          stockCache.current.set(appliedStore, stock);
+          setStockByProduct(stock);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setStockByProduct({});
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setStockLoading(false);
+        });
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeTab, appliedStore, data]);
 
   useEffect(() => {
     const context = document.modelContext;
@@ -190,9 +241,9 @@ export function SalesDashboard() {
 
         <section className="mt-5 grid gap-5 xl:grid-cols-[1.45fr_0.85fr]">
           <article className="rounded-[1.5rem] border border-[#deded8] bg-white p-5 sm:p-7">
-            <div className="mb-7 flex items-start justify-between gap-4"><div><h2 className="text-xl font-semibold tracking-[-0.035em]">Produtos em movimento</h2><p className="mt-1 text-sm text-[#74776f]">Ranking por peças vendidas no período</p></div><span className="rounded-full bg-[#f0f1eb] px-3 py-1.5 text-xs font-medium text-[#62655e]">{data?.collectionLabel || 'Todas as coleções'}</span></div>
+            <div className="mb-7 flex items-start justify-between gap-4"><div><h2 className="text-xl font-semibold tracking-[-0.035em]">Produtos em movimento</h2><p className="mt-1 text-sm text-[#74776f]">Ranking por peças vendidas no período · estoque atual de {appliedStore === 'all' ? 'Jardins + JK' : appliedStore === 'escritorio' ? 'loja não disponível' : appliedStore === 'jardins' ? 'Jardins' : 'JK'}</p></div><span className="rounded-full bg-[#f0f1eb] px-3 py-1.5 text-xs font-medium text-[#62655e]">{data?.collectionLabel || 'Todas as coleções'}</span></div>
             {loading ? <div className="space-y-5">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-9 w-full" />)}</div> : data?.products.length ? (
-              <div className="space-y-5">{data.products.map((product, index) => <div key={product.name} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3"><span className="text-sm font-semibold tabular-nums text-[#a2a59d]">{String(index + 1).padStart(2, '0')}</span><div className="min-w-0"><div className="mb-2 flex items-baseline justify-between gap-3"><p className="truncate text-sm font-medium">{product.name}</p><p className="shrink-0 text-xs text-[#777a72]">{currency.format(product.revenue)}</p></div><div className="h-2 overflow-hidden rounded-full bg-[#eeefe9]"><div className="h-full rounded-full bg-[#171817] transition-[width] duration-500" style={{ width: `${Math.max((product.quantity / maxProductQuantity) * 100, 3)}%` }} /></div></div><div className="w-14 text-right"><p className="text-base font-semibold tabular-nums">{integer.format(product.quantity)}</p><p className="text-[11px] text-[#85887f]">peças</p></div></div>)}</div>
+              <div className="space-y-5">{data.products.map((product, index) => { const currentStock = stockByProduct[normalizeProductName(product.name)]; return <div key={product.name} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3"><span className="text-sm font-semibold tabular-nums text-[#a2a59d]">{String(index + 1).padStart(2, '0')}</span><div className="min-w-0"><div className="mb-2 flex items-baseline justify-between gap-3"><p className="truncate text-sm font-medium">{product.name}</p><p className="shrink-0 text-xs text-[#777a72]">{currency.format(product.revenue)}</p></div><div className="h-2 overflow-hidden rounded-full bg-[#eeefe9]"><div className="h-full rounded-full bg-[#171817] transition-[width] duration-500" style={{ width: `${Math.max((product.quantity / maxProductQuantity) * 100, 3)}%` }} /></div></div><div className="grid min-w-32 grid-cols-2 gap-4 text-right"><div><p className="text-base font-semibold tabular-nums">{integer.format(product.quantity)}</p><p className="text-[11px] text-[#85887f]">vendidas</p></div><div><p className="text-base font-semibold tabular-nums">{appliedStore === 'escritorio' ? '—' : stockLoading && currentStock == null ? '…' : currentStock == null ? '—' : integer.format(currentStock)}</p><p className="text-[11px] text-[#85887f]">em estoque</p></div></div></div>; })}</div>
             ) : <EmptyChart />}
           </article>
 

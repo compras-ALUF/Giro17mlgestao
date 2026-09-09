@@ -1,5 +1,5 @@
 import { getShipments } from './shipments';
-import { getSoldItemEvents } from './tiny';
+import { displayProductName, getSoldItemEvents } from './tiny';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const DAY_MS = 86_400_000;
@@ -71,6 +71,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     const store = items[0].store;
     return {
       product: items[0].product,
+      baseProduct: displayProductName(items[0].product),
       store,
       storeLabel: STORE_LABELS[store],
       sent,
