@@ -206,9 +206,10 @@ export function SalesDashboard() {
             <span className="grid size-10 place-items-center rounded-full bg-[#151615] text-[#dffe68]"><Layers3 className="size-5" aria-hidden="true" /></span>
             <div><p className="text-lg font-semibold leading-tight tracking-[-0.03em]">Giro de Estoque</p><p className="text-xs text-[#74776f]">Visão consolidada de vendas</p></div>
           </div>
-          <TabsList className="order-3 h-10 w-full bg-[#e9eae3] p-1 sm:order-none sm:w-auto" aria-label="Áreas do sistema">
-            <TabsTrigger value="sales" className="px-4"><ShoppingBag aria-hidden="true" /> Vendas</TabsTrigger>
-            <TabsTrigger value="turnover" className="px-4"><RefreshCw aria-hidden="true" /> Giro de Estoque</TabsTrigger>
+          <TabsList className="order-3 h-10 w-full justify-start overflow-x-auto bg-[#e9eae3] p-1 sm:order-none sm:w-auto" aria-label="Áreas do sistema">
+            <TabsTrigger value="sales" className="shrink-0 px-4"><ShoppingBag aria-hidden="true" /> Vendas</TabsTrigger>
+            <TabsTrigger value="turnover" className="shrink-0 px-4"><RefreshCw aria-hidden="true" /> Giro de Estoque</TabsTrigger>
+            <TabsTrigger value="commercial-performance" className="shrink-0 px-4"><ArrowUpRight aria-hidden="true" /> Performance de Produto &amp; Giro Comercial</TabsTrigger>
           </TabsList>
           <div className="hidden items-center gap-2 rounded-full border border-[#dadbd4] bg-white px-3 py-2 text-xs text-[#62655e] sm:flex">
             <span className={`size-2 rounded-full ${error ? 'bg-[#dc5145]' : 'bg-[#83b934]'}`} />
@@ -304,6 +305,7 @@ export function SalesDashboard() {
       </div>
       </TabsContent>
       <TabsContent value="turnover" className="mt-0"><InventoryTurnover active={activeTab === 'turnover'} /></TabsContent>
+      <TabsContent value="commercial-performance" className="mt-0"><InventoryTurnover active={activeTab === 'commercial-performance'} /></TabsContent>
       </Tabs>
     </main>
   );
