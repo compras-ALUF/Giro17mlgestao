@@ -1,0 +1,34 @@
+import { env } from 'cloudflare:workers';
+
+type CacheRow = { payload: string; updated_at: number };
+
+function database() {
+  return (env as unknown as { DB?: D1Database }).DB;
+}
+
+export async function readPersistentCache<T>(key: string): Promise<T | null> {
+  try {
+    const db = database();
+    if (!db) return null;
+    const row = await db.prepare('SELECT payload, updated_at FROM api_cache WHERE key = ?')
+      .bind(key)
+      .first<CacheRow>();
+    return row?.payload ? JSON.parse(row.payload) as T : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writePersistentCache(key: string, value: unknown) {
+  try {
+    const db = database();
+    if (!db) return;
+    await db.prepare(`
+      INSERT INTO api_cache (key, payload, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `).bind(key, JSON.stringify(value), Date.now()).run();
+  } catch {
+    // The live integration remains available if persistent cache is temporarily unavailable.
+  }
+}

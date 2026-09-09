@@ -39,11 +39,11 @@ export function InventoryTurnover({ active }: { active: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
-  const load = useCallback(async (nextStore: TurnoverStoreId) => {
+  const load = useCallback(async (nextStore: TurnoverStoreId, forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`/api/turnover?store=${nextStore}`, { cache: 'no-store' });
+      const response = await fetch(`/api/turnover?store=${nextStore}${forceRefresh ? '&refresh=1' : ''}`, { cache: 'no-store' });
       const payload = await response.json() as TurnoverResponse | { error?: string };
       if (!response.ok) throw new Error('error' in payload && payload.error ? payload.error : 'Não foi possível atualizar o giro de estoque.');
       setData(payload as TurnoverResponse);
@@ -73,7 +73,7 @@ export function InventoryTurnover({ active }: { active: boolean }) {
       <div className="grid gap-3 sm:grid-cols-[180px_minmax(220px,1fr)_auto] lg:min-w-[620px]">
         <label htmlFor="turnover-store" className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Store className="size-3.5" /> Loja</span><NativeSelect id="turnover-store" className="w-full" value={store} onChange={(event) => setStore(event.target.value as TurnoverStoreId)}><NativeSelectOption value="all">Jardins + JK</NativeSelectOption><NativeSelectOption value="jardins">Jardins</NativeSelectOption><NativeSelectOption value="jk">JK</NativeSelectOption></NativeSelect></label>
         <label htmlFor="turnover-search" className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Search className="size-3.5" /> Produto</span><Input id="turnover-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar produto, cor ou tamanho" /></label>
-        <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => void load(store)} disabled={loading}><RefreshCw className={loading ? 'animate-spin' : ''} /> Atualizar</Button>
+        <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => void load(store, true)} disabled={loading}><RefreshCw className={loading ? 'animate-spin' : ''} /> Atualizar</Button>
       </div>
     </section>
 
