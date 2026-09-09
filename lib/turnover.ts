@@ -1,5 +1,6 @@
 import { getShipments } from './shipments';
 import { displayProductName, getSoldItemEventsForPeriod } from './tiny';
+import { collection17BaseProductName, normalizeProductName } from './collection-17';
 import { readPersistentCache, writePersistentCache } from './persistent-cache';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
@@ -107,24 +108,29 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   })));
   const warnings = slices.flatMap((slice) => slice.cached?.warnings || []);
 
-  const shipmentGroups = new Map<string, Shipment[]>();
+  const shipmentGroups = new Map<string, { product: string; items: Shipment[] }>();
   const saleGroups = new Map<string, SoldItemEvent[]>();
   for (const item of shipments) {
-    const key = `${item.store}|${item.productKey}`;
-    shipmentGroups.set(key, [...(shipmentGroups.get(key) || []), item]);
+    const product = collection17BaseProductName(item.product) || displayProductName(item.product);
+    const key = `${item.store}|${normalizeProductName(product)}`;
+    const group = shipmentGroups.get(key) || { product, items: [] };
+    group.items.push(item);
+    shipmentGroups.set(key, group);
   }
   for (const item of events) {
-    const key = `${item.store}|${item.productKey}`;
+    const product = collection17BaseProductName(item.productKey) || displayProductName(item.productKey);
+    const key = `${item.store}|${normalizeProductName(product)}`;
     saleGroups.set(key, [...(saleGroups.get(key) || []), item]);
   }
 
-  const rows: TurnoverRow[] = [...shipmentGroups.entries()].map(([key, items]) => {
+  const rows: TurnoverRow[] = [...shipmentGroups.entries()].map(([key, group]) => {
+    const { items, product } = group;
     const sent = items.reduce((sum, item) => sum + item.quantity, 0);
     const result = fifoResult(items, saleGroups.get(key) || []);
     const store = items[0].store;
     return {
-      product: items[0].product,
-      baseProduct: displayProductName(items[0].product),
+      product,
+      baseProduct: product,
       store,
       storeLabel: STORE_LABELS[store],
       sent,

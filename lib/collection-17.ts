@@ -117,21 +117,40 @@ export function normalizeProductName(value: string) {
     .toUpperCase();
 }
 
-export const COLLECTION_17 = Array.from(
-  new Set(
-    RAW_COLLECTION_17.trim()
-      .split('\n')
-      .map(normalizeProductName)
-      .filter(Boolean),
-  ),
-).sort((a, b) => b.length - a.length);
+const COLLECTION_17_NAMES = RAW_COLLECTION_17.trim()
+  .split('\n')
+  .map((product) => product.trim())
+  .filter(Boolean);
+
+const COLLECTION_17_DISPLAY_NAMES = new Map(
+  COLLECTION_17_NAMES.map((product) => [normalizeProductName(product), product]),
+);
+
+export const COLLECTION_17 = Array.from(COLLECTION_17_DISPLAY_NAMES.keys())
+  .sort((a, b) => b.length - a.length);
+
+function containsProductTokens(description: string, product: string) {
+  const descriptionTokens = description.split(' ');
+  const productTokens = product.split(' ');
+  let descriptionIndex = 0;
+
+  for (const token of productTokens) {
+    const foundIndex = descriptionTokens.indexOf(token, descriptionIndex);
+    if (foundIndex < 0) return false;
+    descriptionIndex = foundIndex + 1;
+  }
+
+  return descriptionTokens[0] === productTokens[0];
+}
+
+export function collection17BaseProductName(description: string) {
+  const normalized = normalizeProductName(description);
+  const product = COLLECTION_17.find((candidate) =>
+    containsProductTokens(normalized, candidate),
+  );
+  return product ? COLLECTION_17_DISPLAY_NAMES.get(product) || product : null;
+}
 
 export function isCollection17Product(description: string) {
-  const normalized = normalizeProductName(description);
-  return COLLECTION_17.some(
-    (product) =>
-      normalized === product ||
-      normalized.startsWith(`${product} `) ||
-      normalized.startsWith(`${product} -`),
-  );
+  return collection17BaseProductName(description) !== null;
 }
