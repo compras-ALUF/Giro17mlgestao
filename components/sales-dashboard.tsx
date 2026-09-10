@@ -305,7 +305,7 @@ export function SalesDashboard() {
       </div>
       </TabsContent>
       <TabsContent value="turnover" className="mt-0"><InventoryTurnover active={activeTab === 'turnover'} /></TabsContent>
-      <TabsContent value="commercial-performance" className="mt-0"><InventoryTurnover active={activeTab === 'commercial-performance'} /></TabsContent>
+      <TabsContent value="commercial-performance" className="mt-0"><InventoryTurnover active={activeTab === 'commercial-performance'} mode="commercial" /></TabsContent>
       </Tabs>
     </main>
   );

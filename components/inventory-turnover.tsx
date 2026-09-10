@@ -10,6 +10,17 @@ import type { TurnoverResponse, TurnoverStoreId } from '@/lib/turnover-types';
 
 const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const COMMERCIAL_ACTIONS = [
+  'Influenciadora',
+  'Instagram (feed/stories)',
+  'Anúncios',
+  'CRM',
+  'Corrida com as vendedoras',
+  'Mandar mais malinhas',
+  'Provador',
+  'Colocar na vitrine',
+];
+const COMMERCIAL_ACTIONS_STORAGE_KEY = 'aluf-commercial-product-actions';
 
 function SummaryCard({ label, value, detail, icon: Icon, tone = 'light', loading }: {
   label: string;
@@ -31,13 +42,15 @@ function SummaryCard({ label, value, detail, icon: Icon, tone = 'light', loading
   </article>;
 }
 
-export function InventoryTurnover({ active }: { active: boolean }) {
+export function InventoryTurnover({ active, mode = 'turnover' }: { active: boolean; mode?: 'turnover' | 'commercial' }) {
   const [store, setStore] = useState<TurnoverStoreId>('all');
   const [search, setSearch] = useState('');
   const [data, setData] = useState<TurnoverResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [commercialActions, setCommercialActions] = useState<Record<string, string>>({});
+  const commercialMode = mode === 'commercial';
 
   const load = useCallback(async (nextStore: TurnoverStoreId, forceRefresh = false) => {
     setLoading(true);
@@ -75,6 +88,26 @@ export function InventoryTurnover({ active }: { active: boolean }) {
     const timer = window.setTimeout(() => void load('all'), 0);
     return () => window.clearTimeout(timer);
   }, [active, load, loaded, loading]);
+
+  useEffect(() => {
+    if (!commercialMode) return;
+    try {
+      const saved = window.localStorage.getItem(COMMERCIAL_ACTIONS_STORAGE_KEY);
+      if (saved) setCommercialActions(JSON.parse(saved) as Record<string, string>);
+    } catch {
+      setCommercialActions({});
+    }
+  }, [commercialMode]);
+
+  const updateCommercialAction = useCallback((key: string, action: string) => {
+    setCommercialActions((current) => {
+      const next = { ...current };
+      if (action) next[key] = action;
+      else delete next[key];
+      window.localStorage.setItem(COMMERCIAL_ACTIONS_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   const filteredRows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('pt-BR');
@@ -119,10 +152,13 @@ export function InventoryTurnover({ active }: { active: boolean }) {
     <section className="mt-5 overflow-hidden rounded-[1.5rem] border border-[#deded8] bg-white" aria-labelledby="turnover-table-title">
       <div className="flex flex-col justify-between gap-2 border-b border-[#e5e6df] p-5 sm:flex-row sm:items-end sm:p-7"><div><h2 id="turnover-table-title" className="text-xl font-semibold tracking-[-0.035em]">Lista de envios e giro</h2><p className="mt-1 text-sm text-[#74776f]">{filteredRows.length} combinações de produto, cor e loja</p></div><span className="text-xs text-[#777a72]">Planilha atualizada a cada 5 minutos</span></div>
       <div className="overflow-x-auto">
-        <table aria-label="Produtos enviados, vendidos e giro por cor e loja" className="w-full min-w-[1000px] text-left text-sm">
-          <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]"><tr><th className="px-6 py-4 font-semibold">Produto</th><th className="px-4 py-4 font-semibold">Cor</th><th className="px-4 py-4 font-semibold">Loja</th><th className="px-4 py-4 text-right font-semibold">Enviado</th><th className="px-4 py-4 text-right font-semibold">Vendido</th><th className="px-4 py-4 text-right font-semibold">Estoque atual</th><th className="px-4 py-4 text-right font-semibold">Taxa de giro</th><th className="px-6 py-4 text-right font-semibold">Dias para vender</th></tr></thead>
+        <table aria-label={commercialMode ? 'Performance comercial dos produtos por cor e loja' : 'Produtos enviados, vendidos e giro por cor e loja'} className="w-full min-w-[1000px] text-left text-sm">
+          <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]"><tr><th className="px-6 py-4 font-semibold">Produto</th><th className="px-4 py-4 font-semibold">Cor</th><th className="px-4 py-4 font-semibold">Loja</th>{commercialMode ? <><th className="px-4 py-4 text-right font-semibold">Estoque atual</th><th className="min-w-64 px-4 py-4 font-semibold">Ações</th></> : <><th className="px-4 py-4 text-right font-semibold">Enviado</th><th className="px-4 py-4 text-right font-semibold">Vendido</th><th className="px-4 py-4 text-right font-semibold">Estoque atual</th></>}<th className="px-4 py-4 text-right font-semibold">Taxa de giro</th><th className="px-6 py-4 text-right font-semibold">Dias para vender</th></tr></thead>
           <tbody className="divide-y divide-[#ecece6]">
-            {loading && !data ? Array.from({ length: 8 }).map((_, index) => <tr key={index}>{Array.from({ length: 8 }).map((__, cell) => <td key={cell} className="px-4 py-4"><Skeleton className="h-5 w-full" /></td>)}</tr>) : filteredRows.length ? filteredRows.map((row) => <tr key={`${row.store}-${row.product}-${row.color}`} className="hover:bg-[#fafaf7]"><td className="px-6 py-4 font-medium">{row.product}</td><td className="px-4 py-4">{row.color}</td><td className="px-4 py-4"><span className="rounded-full bg-[#f0f1eb] px-2.5 py-1 text-xs font-medium">{row.storeLabel}</span></td><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.sent)}</td><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.sold)}</td><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.currentStock)}</td><td className="px-4 py-4 text-right"><div className="ml-auto flex w-28 items-center justify-end gap-2"><progress aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} max={100} value={Math.min(row.turnoverRate, 100)} className="h-1.5 w-14 accent-[#171817]" /><span className="w-12 text-right font-semibold tabular-nums">{decimal.format(row.turnoverRate)}%</span></div></td><td className="px-6 py-4 text-right tabular-nums">{row.averageDays == null ? '—' : decimal.format(row.averageDays)}</td></tr>) : <tr><td colSpan={8} className="px-6 py-14 text-center text-[#74776f]">Nenhum produto encontrado.</td></tr>}
+            {loading && !data ? Array.from({ length: 8 }).map((_, index) => <tr key={index}>{Array.from({ length: commercialMode ? 7 : 8 }).map((__, cell) => <td key={cell} className="px-4 py-4"><Skeleton className="h-5 w-full" /></td>)}</tr>) : filteredRows.length ? filteredRows.map((row) => {
+              const rowKey = `${row.store}|${row.product}|${row.color}`;
+              return <tr key={rowKey} className="hover:bg-[#fafaf7]"><td className="px-6 py-4 font-medium">{row.product}</td><td className="px-4 py-4">{row.color}</td><td className="px-4 py-4"><span className="rounded-full bg-[#f0f1eb] px-2.5 py-1 text-xs font-medium">{row.storeLabel}</span></td>{commercialMode ? <><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.currentStock)}</td><td className="px-4 py-3"><NativeSelect aria-label={`Ação comercial para ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} className="w-full min-w-60" value={commercialActions[rowKey] || ''} onChange={(event) => updateCommercialAction(rowKey, event.target.value)}><NativeSelectOption value="">Selecionar ação</NativeSelectOption>{COMMERCIAL_ACTIONS.map((action) => <NativeSelectOption key={action} value={action}>{action}</NativeSelectOption>)}</NativeSelect></td></> : <><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.sent)}</td><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.sold)}</td><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.currentStock)}</td></>}<td className="px-4 py-4 text-right"><div className="ml-auto flex w-28 items-center justify-end gap-2"><progress aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} max={100} value={Math.min(row.turnoverRate, 100)} className="h-1.5 w-14 accent-[#171817]" /><span className="w-12 text-right font-semibold tabular-nums">{decimal.format(row.turnoverRate)}%</span></div></td><td className="px-6 py-4 text-right tabular-nums">{row.averageDays == null ? '—' : decimal.format(row.averageDays)}</td></tr>;
+            }) : <tr><td colSpan={commercialMode ? 7 : 8} className="px-6 py-14 text-center text-[#74776f]">Nenhum produto encontrado.</td></tr>}
           </tbody>
         </table>
       </div>
