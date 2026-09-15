@@ -133,7 +133,10 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     month,
     cached: await readPersistentCache<CachedSalesSlice>(`turnover-events:${store}:${month}`),
   }))));
-  const pendingSyncs = slices.filter((slice) => slice.cached?.version !== 2).map(({ store, month }) => ({ store, month }));
+  const pendingSyncs = slices
+    .filter((slice) => slice.cached?.version !== 2)
+    .map(({ store, month }) => ({ store, month }))
+    .sort((a, b) => b.month.localeCompare(a.month));
   const events: SoldItemEvent[] = slices.flatMap((slice) => (slice.cached?.events || []).map((event) => ({
     ...event,
     date: new Date(event.date),
