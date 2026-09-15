@@ -42,6 +42,25 @@ function salesDuringAction(row: TurnoverRow, selectedAction?: CommercialAction) 
   );
 }
 
+function weightedDaysDuringAction(row: TurnoverRow, selectedAction?: CommercialAction) {
+  if (!selectedAction?.startedAt || !selectedAction.endedAt) return 0;
+  const start = localDateKey(new Date(selectedAction.startedAt));
+  return Object.entries(row.weightedDaysByDate || {}).reduce(
+    (sum, [date, weightedDays]) => date >= start && date <= selectedAction.endedAt ? sum + weightedDays : sum,
+    0,
+  );
+}
+
+function commercialPeriodKey(selectedAction?: CommercialAction) {
+  if (!selectedAction?.startedAt || !selectedAction.endedAt) return '';
+  return `${localDateKey(new Date(selectedAction.startedAt))}|${selectedAction.endedAt}`;
+}
+
+function formatDateKey(value: string) {
+  const [year, month, day] = value.split('-');
+  return `${day}/${month}/${year}`;
+}
+
 function SummaryCard({ label, value, detail, icon: Icon, tone = 'light', loading }: {
   label: string;
   value: string;
@@ -111,6 +130,7 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [commercialActions, setCommercialActions] = useState<Record<string, CommercialAction>>({});
+  const [commercialPeriod, setCommercialPeriod] = useState('all');
   const commercialMode = mode === 'commercial';
 
   const load = useCallback(async (nextStore: TurnoverStoreId, forceRefresh = false) => {
@@ -199,11 +219,37 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
     return data?.rows.filter((row) => !query || `${row.product} ${row.color} ${row.storeLabel}`.toLocaleLowerCase('pt-BR').includes(query)) || [];
   }, [data, search]);
 
+  const commercialPeriods = useMemo(() => {
+    const periods = new Map<string, { start: string; end: string }>();
+    Object.values(commercialActions).forEach((selectedAction) => {
+      const key = commercialPeriodKey(selectedAction);
+      if (!key) return;
+      const [start, end] = key.split('|');
+      periods.set(key, { start, end });
+    });
+    return [...periods.entries()]
+      .map(([key, dates]) => ({ key, label: `${formatDateKey(dates.start)} a ${formatDateKey(dates.end)}` }))
+      .sort((a, b) => b.key.localeCompare(a.key));
+  }, [commercialActions]);
+
+  const activeCommercialPeriod = commercialPeriods.some((period) => period.key === commercialPeriod) ? commercialPeriod : 'all';
+  const visibleRows = useMemo(() => {
+    if (!commercialMode || activeCommercialPeriod === 'all') return filteredRows;
+    return filteredRows.filter((row) => commercialPeriodKey(commercialActions[`${row.store}|${row.product}|${row.color}`]) === activeCommercialPeriod);
+  }, [activeCommercialPeriod, commercialActions, commercialMode, filteredRows]);
+
   const summary = useMemo(() => {
     if (!data) return undefined;
-    const sent = filteredRows.reduce((sum, row) => sum + row.sent, 0);
-    const sold = filteredRows.reduce((sum, row) => sum + row.sold, 0);
-    const weightedDays = filteredRows.reduce((sum, row) => sum + (row.averageDays || 0) * row.sold, 0);
+    const sent = visibleRows.reduce((sum, row) => sum + row.sent, 0);
+    const periodSelected = commercialMode && activeCommercialPeriod !== 'all';
+    const sold = visibleRows.reduce((sum, row) => {
+      if (!periodSelected) return sum + row.sold;
+      return sum + (salesDuringAction(row, commercialActions[`${row.store}|${row.product}|${row.color}`]) || 0);
+    }, 0);
+    const weightedDays = visibleRows.reduce((sum, row) => {
+      if (!periodSelected) return sum + (row.averageDays || 0) * row.sold;
+      return sum + weightedDaysDuringAction(row, commercialActions[`${row.store}|${row.product}|${row.color}`]);
+    }, 0);
     return {
       sent,
       sold,
@@ -211,16 +257,24 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
       turnoverRate: sent ? (sold / sent) * 100 : 0,
       averageDays: sold ? weightedDays / sold : null,
     };
-  }, [data, filteredRows]);
-  const rowsWithTurnover = useMemo(() => filteredRows.filter((row) => row.sold > 0), [filteredRows]);
-  const rowsWithoutTurnover = useMemo(() => filteredRows.filter((row) => row.sold <= 0), [filteredRows]);
+  }, [activeCommercialPeriod, commercialActions, commercialMode, data, visibleRows]);
+  const rowsWithTurnover = useMemo(() => visibleRows.filter((row) => {
+    if (!commercialMode || activeCommercialPeriod === 'all') return row.sold > 0;
+    return (salesDuringAction(row, commercialActions[`${row.store}|${row.product}|${row.color}`]) || 0) > 0;
+  }), [activeCommercialPeriod, commercialActions, commercialMode, visibleRows]);
+  const rowsWithoutTurnover = useMemo(() => visibleRows.filter((row) => {
+    if (!commercialMode || activeCommercialPeriod === 'all') return row.sold <= 0;
+    return (salesDuringAction(row, commercialActions[`${row.store}|${row.product}|${row.color}`]) || 0) <= 0;
+  }), [activeCommercialPeriod, commercialActions, commercialMode, visibleRows]);
   const searchActive = Boolean(search.trim());
+  const periodActive = commercialMode && activeCommercialPeriod !== 'all';
   return <div className="mx-auto max-w-[1480px] px-5 py-7 lg:px-10 lg:py-9">
     <section className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
       <div><p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#777b72]">Estoque nas lojas</p><h1 className="max-w-3xl text-[clamp(2rem,4vw,3.6rem)] font-semibold leading-[0.98] tracking-[-0.055em]">Do envio à venda,<span className="text-[#81847c]"> peça por peça.</span></h1><p className="mt-4 max-w-2xl text-sm leading-6 text-[#666a62]">Cruza automaticamente as transferências da planilha com pedidos aprovados e faturados no Tiny. A primeira sincronização pode levar alguns minutos.</p></div>
-      <div className="grid gap-3 sm:grid-cols-[180px_minmax(220px,1fr)_auto] lg:min-w-[620px]">
+      <div className={`grid gap-3 ${commercialMode ? 'sm:grid-cols-[150px_minmax(200px,1fr)_190px_auto] lg:min-w-[820px]' : 'sm:grid-cols-[180px_minmax(220px,1fr)_auto] lg:min-w-[620px]'}`}>
         <label htmlFor="turnover-store" className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Store className="size-3.5" /> Loja</span><NativeSelect id="turnover-store" className="w-full" value={store} onChange={(event) => setStore(event.target.value as TurnoverStoreId)}><NativeSelectOption value="all">Jardins + JK</NativeSelectOption><NativeSelectOption value="jardins">Jardins</NativeSelectOption><NativeSelectOption value="jk">JK</NativeSelectOption></NativeSelect></label>
         <label htmlFor="turnover-search" className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Search className="size-3.5" /> Produto</span><Input id="turnover-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar produto ou cor" /></label>
+        {commercialMode ? <label htmlFor="commercial-period" className="space-y-1.5 text-xs font-medium text-[#656860]"><span>Período</span><NativeSelect id="commercial-period" className="w-full" value={activeCommercialPeriod} onChange={(event) => setCommercialPeriod(event.target.value)}><NativeSelectOption value="all">Todos os períodos</NativeSelectOption>{commercialPeriods.map((period) => <NativeSelectOption key={period.key} value={period.key}>{period.label}</NativeSelectOption>)}</NativeSelect></label> : null}
         <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => void load(store, true)} disabled={loading}><RefreshCw className={loading ? 'animate-spin' : ''} /> Atualizar</Button>
       </div>
     </section>
@@ -229,17 +283,17 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
     {data?.pendingSyncs?.length ? <div className="mt-6 rounded-2xl border border-[#b8d2e8] bg-[#f0f8ff] px-4 py-3 text-sm text-[#285777]">Sincronização inicial em andamento: {data.pendingSyncs.length} {data.pendingSyncs.length === 1 ? 'período restante' : 'períodos restantes'}. Os resultados já concluídos foram salvos.</div> : data?.warnings?.length ? <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">Dados parciais do Tiny: {data.warnings.join(' • ')}</div> : null}
 
     <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Resumo do giro de estoque">
-      <SummaryCard label="Peças enviadas" value={integer.format(summary?.sent || 0)} detail={searchActive ? 'Transferências dos produtos encontrados' : 'Transferências para Jardins e JK'} icon={PackageCheck} tone="dark" loading={loading} />
-      <SummaryCard label="Peças vendidas" value={integer.format(summary?.sold || 0)} detail={searchActive ? 'Vendas dos produtos encontrados' : 'Peças enviadas que já foram vendidas'} icon={TrendingUp} tone="lime" loading={loading} />
-      <SummaryCard label="Estoque atual" value={integer.format(summary?.currentStock || 0)} detail={searchActive ? 'Estoque dos produtos encontrados' : 'Enviado menos vendido'} icon={Boxes} loading={loading} />
-      <SummaryCard label="Taxa de giro" value={`${decimal.format(summary?.turnoverRate || 0)}%`} detail={searchActive ? 'Giro calculado sobre a busca' : 'Vendido dividido pelo enviado'} icon={RefreshCw} loading={loading} />
-      <SummaryCard label="Tempo médio" value={summary?.averageDays == null ? '—' : `${decimal.format(summary.averageDays)} dias`} detail={searchActive ? 'Tempo médio dos produtos encontrados' : 'Do envio até a venda (FIFO)'} icon={Clock3} loading={loading} />
+      <SummaryCard label="Peças enviadas" value={integer.format(summary?.sent || 0)} detail={periodActive ? 'Produtos com ações neste período' : searchActive ? 'Transferências dos produtos encontrados' : 'Transferências para Jardins e JK'} icon={PackageCheck} tone="dark" loading={loading} />
+      <SummaryCard label="Peças vendidas" value={integer.format(summary?.sold || 0)} detail={periodActive ? 'Vendas entre o início e o término' : searchActive ? 'Vendas dos produtos encontrados' : 'Peças enviadas que já foram vendidas'} icon={TrendingUp} tone="lime" loading={loading} />
+      <SummaryCard label="Estoque atual" value={integer.format(summary?.currentStock || 0)} detail={periodActive ? 'Estoque atual dos produtos do período' : searchActive ? 'Estoque dos produtos encontrados' : 'Enviado menos vendido'} icon={Boxes} loading={loading} />
+      <SummaryCard label="Taxa de giro" value={`${decimal.format(summary?.turnoverRate || 0)}%`} detail={periodActive ? 'Vendas do período sobre o enviado' : searchActive ? 'Giro calculado sobre a busca' : 'Vendido dividido pelo enviado'} icon={RefreshCw} loading={loading} />
+      <SummaryCard label="Tempo médio" value={summary?.averageDays == null ? '—' : `${decimal.format(summary.averageDays)} dias`} detail={periodActive ? 'Tempo médio das vendas do período' : searchActive ? 'Tempo médio dos produtos encontrados' : 'Do envio até a venda (FIFO)'} icon={Clock3} loading={loading} />
     </section>
 
     {commercialMode ? <>
       <InventoryRowsTable id="products-with-turnover" title="Produtos com giro" subtitle={`${rowsWithTurnover.length} combinações com vendas`} emptyMessage="Nenhum produto com giro encontrado." rows={rowsWithTurnover} loading={loading && !data} commercialMode commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} updateCommercialEndDate={updateCommercialEndDate} />
       <InventoryRowsTable id="products-without-turnover" title="Produtos sem giro" subtitle={`${rowsWithoutTurnover.length} combinações sem vendas`} emptyMessage="Nenhum produto sem giro encontrado." rows={rowsWithoutTurnover} loading={loading && !data} commercialMode commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} updateCommercialEndDate={updateCommercialEndDate} />
-    </> : <InventoryRowsTable id="turnover-table-title" title="Lista de envios e giro" subtitle={`${filteredRows.length} combinações de produto, cor e loja`} emptyMessage="Nenhum produto encontrado." rows={filteredRows} loading={loading && !data} commercialMode={false} commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} updateCommercialEndDate={updateCommercialEndDate} />}
+    </> : <InventoryRowsTable id="turnover-table-title" title="Lista de envios e giro" subtitle={`${visibleRows.length} combinações de produto, cor e loja`} emptyMessage="Nenhum produto encontrado." rows={visibleRows} loading={loading && !data} commercialMode={false} commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} updateCommercialEndDate={updateCommercialEndDate} />}
     <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row"><p>Vendas são atribuídas ao lote enviado mais antigo disponível (FIFO).</p><p>{data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(data.updatedAt))}` : 'Aguardando sincronização'}</p></footer>
   </div>;
 }

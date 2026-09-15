@@ -46,6 +46,7 @@ function fifoResult(shipments: Shipment[], sales: SoldItemEvent[]) {
   let sold = 0;
   let weightedDays = 0;
   const salesByDate: Record<string, number> = {};
+  const weightedDaysByDate: Record<string, number> = {};
   for (const sale of sales.sort((a, b) => a.date.getTime() - b.date.getTime())) {
     let remainingSale = sale.quantity;
     for (const lot of lots) {
@@ -59,9 +60,10 @@ function fifoResult(shipments: Shipment[], sales: SoldItemEvent[]) {
       weightedDays += matched * days;
       const saleDate = dateKey(sale.date);
       salesByDate[saleDate] = (salesByDate[saleDate] || 0) + matched;
+      weightedDaysByDate[saleDate] = (weightedDaysByDate[saleDate] || 0) + matched * days;
     }
   }
-  return { sold, weightedDays, salesByDate };
+  return { sold, weightedDays, salesByDate, weightedDaysByDate };
 }
 
 type CachedSalesSlice = {
@@ -151,6 +153,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       turnoverRate: sent ? (result.sold / sent) * 100 : 0,
       averageDays: result.sold ? result.weightedDays / result.sold : null,
       salesByDate: result.salesByDate,
+      weightedDaysByDate: result.weightedDaysByDate,
     };
   }).sort((a, b) => b.turnoverRate - a.turnoverRate || b.sold - a.sold || a.product.localeCompare(b.product, 'pt-BR'));
 

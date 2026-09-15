@@ -12,6 +12,7 @@ export type TurnoverRow = {
   turnoverRate: number;
   averageDays: number | null;
   salesByDate: Record<string, number>;
+  weightedDaysByDate: Record<string, number>;
 };
 
 export type TurnoverResponse = {
