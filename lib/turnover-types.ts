@@ -13,6 +13,12 @@ export type TurnoverRow = {
   averageDays: number | null;
   salesByDate: Record<string, number>;
   weightedDaysByDate: Record<string, number>;
+  netRevenue: number;
+  cmv: number | null;
+  grossProfit: number | null;
+  grossMargin: number | null;
+  grossProfitPerDay: number | null;
+  missingCost: boolean;
 };
 
 export type TurnoverResponse = {
@@ -22,6 +28,12 @@ export type TurnoverResponse = {
     currentStock: number;
     turnoverRate: number;
     averageDays: number | null;
+    netRevenue: number;
+    cmv: number | null;
+    grossProfit: number | null;
+    grossMargin: number | null;
+    grossProfitPerDay: number | null;
+    missingCostRows: number;
   };
   rows: TurnoverRow[];
   sheetUpdatedAt: string;
@@ -50,4 +62,5 @@ export type SoldItemEvent = {
   productKey: string;
   date: Date;
   quantity: number;
+  revenue: number;
 };

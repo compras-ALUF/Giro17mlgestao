@@ -2,6 +2,7 @@ import { getShipments } from './shipments';
 import { displayProductName, getSoldItemEventsForPeriod } from './tiny';
 import { collection17ProductIdentity, normalizeProductName } from './collection-17';
 import { readPersistentCache, writePersistentCache } from './persistent-cache';
+import { getProductCosts } from './product-costs';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const DAY_MS = 86_400_000;
@@ -11,12 +12,23 @@ function summarizeRows(rows: TurnoverRow[]) {
   const sent = rows.reduce((sum, row) => sum + row.sent, 0);
   const sold = rows.reduce((sum, row) => sum + row.sold, 0);
   const weightedDays = rows.reduce((sum, row) => sum + (row.averageDays || 0) * row.sold, 0);
+  const netRevenue = rows.reduce((sum, row) => sum + row.netRevenue, 0);
+  const missingCostRows = rows.filter((row) => row.sold > 0 && row.missingCost).length;
+  const cmv = missingCostRows ? null : rows.reduce((sum, row) => sum + (row.cmv || 0), 0);
+  const grossProfit = cmv == null ? null : netRevenue - cmv;
+  const averageDays = sold ? weightedDays / sold : null;
   return {
     sent,
     sold,
     currentStock: Math.max(sent - sold, 0),
     turnoverRate: sent ? (sold / sent) * 100 : 0,
-    averageDays: sold ? weightedDays / sold : null,
+    averageDays,
+    netRevenue,
+    cmv,
+    grossProfit,
+    grossMargin: netRevenue && grossProfit != null ? (grossProfit / netRevenue) * 100 : null,
+    grossProfitPerDay: averageDays == null || grossProfit == null ? null : grossProfit / Math.max(averageDays, 1),
+    missingCostRows,
   };
 }
 
@@ -47,6 +59,7 @@ function fifoResult(shipments: Shipment[], sales: SoldItemEvent[]) {
   let weightedDays = 0;
   const salesByDate: Record<string, number> = {};
   const weightedDaysByDate: Record<string, number> = {};
+  let netRevenue = 0;
   for (const sale of sales.sort((a, b) => a.date.getTime() - b.date.getTime())) {
     let remainingSale = sale.quantity;
     for (const lot of lots) {
@@ -58,15 +71,17 @@ function fifoResult(shipments: Shipment[], sales: SoldItemEvent[]) {
       remainingSale -= matched;
       sold += matched;
       weightedDays += matched * days;
+      netRevenue += matched * (sale.quantity ? (Number(sale.revenue) || 0) / sale.quantity : 0);
       const saleDate = dateKey(sale.date);
       salesByDate[saleDate] = (salesByDate[saleDate] || 0) + matched;
       weightedDaysByDate[saleDate] = (weightedDaysByDate[saleDate] || 0) + matched * days;
     }
   }
-  return { sold, weightedDays, salesByDate, weightedDaysByDate };
+  return { sold, weightedDays, salesByDate, weightedDaysByDate, netRevenue };
 }
 
 type CachedSalesSlice = {
+  version?: number;
   events: Array<Omit<SoldItemEvent, 'date'> & { date: string }>;
   warnings: string[];
   updatedAt: string;
@@ -76,7 +91,7 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
   const key = `turnover-events:${store}:${month}`;
   if (!forceRefresh) {
     const cached = await readPersistentCache<CachedSalesSlice>(key);
-    if (cached) return cached;
+    if (cached?.version === 2) return cached;
   }
   const sheet = await getShipments();
   const storeShipments = sheet.shipments.filter((item) => item.store === store);
@@ -88,6 +103,7 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
   const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
   const result = await getSoldItemEventsForPeriod(store, `${month}:${firstDay}`, start, end);
   const slice: CachedSalesSlice = {
+    version: 2,
     events: result.events.map((event) => ({ ...event, date: event.date.toISOString() })),
     warnings: result.warnings,
     updatedAt: new Date().toISOString(),
@@ -97,10 +113,17 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
 }
 
 export async function getTurnover(storeFilter: TurnoverStoreId): Promise<TurnoverResponse> {
-  const sheet = await getShipments();
+  const [sheet, costResult] = await Promise.all([
+    getShipments(),
+    getProductCosts().then((result) => ({ ...result, warning: '' })).catch((error) => ({
+      costs: new Map<string, number>(),
+      updatedAt: '',
+      warning: error instanceof Error ? error.message : 'Não foi possível carregar a planilha de custos.',
+    })),
+  ]);
   const shipments = sheet.shipments.filter((item) => storeFilter === 'all' || item.store === storeFilter);
   if (!shipments.length) {
-    return { summary: { sent: 0, sold: 0, currentStock: 0, turnoverRate: 0, averageDays: null }, rows: [], sheetUpdatedAt: sheet.updatedAt, updatedAt: new Date().toISOString() };
+    return { summary: { sent: 0, sold: 0, currentStock: 0, turnoverRate: 0, averageDays: null, netRevenue: 0, cmv: 0, grossProfit: 0, grossMargin: null, grossProfitPerDay: null, missingCostRows: 0 }, rows: [], sheetUpdatedAt: sheet.updatedAt, updatedAt: new Date().toISOString() };
   }
   const earliest = new Date(Math.min(...shipments.map((item) => item.date.getTime())));
   const months = monthsBetween(earliest, new Date());
@@ -110,12 +133,12 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     month,
     cached: await readPersistentCache<CachedSalesSlice>(`turnover-events:${store}:${month}`),
   }))));
-  const pendingSyncs = slices.filter((slice) => !slice.cached).map(({ store, month }) => ({ store, month }));
+  const pendingSyncs = slices.filter((slice) => slice.cached?.version !== 2).map(({ store, month }) => ({ store, month }));
   const events: SoldItemEvent[] = slices.flatMap((slice) => (slice.cached?.events || []).map((event) => ({
     ...event,
     date: new Date(event.date),
   })));
-  const warnings = slices.flatMap((slice) => slice.cached?.warnings || []);
+  const warnings = [...slices.flatMap((slice) => slice.cached?.warnings || []), ...(costResult.warning ? [costResult.warning] : [])];
 
   const shipmentGroups = new Map<string, { product: string; color: string; items: Shipment[] }>();
   const saleGroups = new Map<string, SoldItemEvent[]>();
@@ -141,6 +164,10 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     const sent = items.reduce((sum, item) => sum + item.quantity, 0);
     const result = fifoResult(items, saleGroups.get(key) || []);
     const store = items[0].store;
+    const averageDays = result.sold ? result.weightedDays / result.sold : null;
+    const unitCost = costResult.costs.get(normalizeProductName(product));
+    const cmv = unitCost == null ? null : unitCost * result.sold;
+    const grossProfit = cmv == null ? null : result.netRevenue - cmv;
     return {
       product,
       baseProduct: product,
@@ -151,11 +178,20 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       sold: result.sold,
       currentStock: Math.max(sent - result.sold, 0),
       turnoverRate: sent ? (result.sold / sent) * 100 : 0,
-      averageDays: result.sold ? result.weightedDays / result.sold : null,
+      averageDays,
       salesByDate: result.salesByDate,
       weightedDaysByDate: result.weightedDaysByDate,
+      netRevenue: result.netRevenue,
+      cmv,
+      grossProfit,
+      grossMargin: result.netRevenue && grossProfit != null ? (grossProfit / result.netRevenue) * 100 : null,
+      grossProfitPerDay: averageDays == null || grossProfit == null ? null : grossProfit / Math.max(averageDays, 1),
+      missingCost: unitCost == null,
     };
   }).sort((a, b) => b.turnoverRate - a.turnoverRate || b.sold - a.sold || a.product.localeCompare(b.product, 'pt-BR'));
+
+  const missingCostProducts = [...new Set(rows.filter((row) => row.sold > 0 && row.missingCost).map((row) => row.product))];
+  if (missingCostProducts.length) warnings.push(`${missingCostProducts.length} produto(s) vendido(s) estão sem CMV cadastrado`);
 
   const response: TurnoverResponse = {
     summary: summarizeRows(rows),

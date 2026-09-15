@@ -364,7 +364,13 @@ export async function getSoldItemEventsForPeriod(
       const item = wrapper.item;
       const quantity = numberValue(item.quantidade);
       if (quantity <= 0 || !item.descricao) return [];
-      return [{ store, productKey: normalizeProductName(item.descricao), date, quantity } satisfies SoldItemEvent];
+      return [{
+        store,
+        productKey: normalizeProductName(item.descricao),
+        date,
+        quantity,
+        revenue: quantity * numberValue(item.valor_unitario),
+      } satisfies SoldItemEvent];
       });
   });
   return { events, warnings };

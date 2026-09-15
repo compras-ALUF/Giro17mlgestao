@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Boxes, Clock3, PackageCheck, RefreshCw, Search, Store, TrendingUp } from 'lucide-react';
+import { Boxes, Clock3, DollarSign, Gauge, PackageCheck, Percent, RefreshCw, Search, Store, TrendingUp, WalletCards } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -10,6 +10,7 @@ import type { TurnoverResponse, TurnoverRow, TurnoverStoreId } from '@/lib/turno
 
 const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const shortDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' });
 const COMMERCIAL_ACTIONS = [
   'Influenciadora',
@@ -107,15 +108,15 @@ function InventoryRowsTable({
   return <section className="mt-5 overflow-hidden rounded-[1.5rem] border border-[#deded8] bg-white" aria-labelledby={id}>
     <div className="flex flex-col justify-between gap-2 border-b border-[#e5e6df] p-5 sm:flex-row sm:items-end sm:p-7"><div><h2 id={id} className="text-xl font-semibold tracking-[-0.035em]">{title}</h2><p className="mt-1 text-sm text-[#74776f]">{subtitle}</p></div><span className="text-xs text-[#777a72]">Planilha atualizada a cada 5 minutos</span></div>
     <div className="overflow-x-auto">
-      <table aria-label={commercialMode ? `${title}: performance comercial por cor e loja` : 'Produtos enviados, vendidos e giro por cor e loja'} className={`w-full text-left text-sm ${commercialMode ? 'min-w-[1240px]' : 'min-w-[1100px]'}`}>
-        <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]"><tr><th className="px-6 py-4 font-semibold">Produto</th><th className="px-4 py-4 font-semibold">Cor</th><th className="px-4 py-4 font-semibold">Loja</th>{commercialMode ? <><th className="px-4 py-4 text-right font-semibold">Estoque atual</th><th className="min-w-64 px-4 py-4 font-semibold">Ações</th><th className="px-4 py-4 font-semibold">Data inicial</th><th className="px-4 py-4 font-semibold">Data término</th></> : <><th className="px-4 py-4 text-right font-semibold">Enviado</th><th className="px-4 py-4 text-right font-semibold">Vendido</th><th className="px-4 py-4 text-right font-semibold">Estoque atual</th></>}<th className="px-4 py-4 text-right font-semibold">Taxa de giro</th><th className="px-6 py-4 text-right font-semibold">{commercialMode ? 'Venda' : 'Dias para vender'}</th></tr></thead>
+      <table aria-label={commercialMode ? `${title}: performance comercial por cor e loja` : 'Giro e rentabilidade por produto, cor e loja'} className={`w-full text-left text-sm ${commercialMode ? 'min-w-[1240px]' : 'min-w-[2200px]'}`}>
+        <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]"><tr><th className="px-6 py-4 font-semibold">Produto</th><th className="px-4 py-4 font-semibold">Cor</th><th className="px-4 py-4 font-semibold">Loja</th>{commercialMode ? <><th className="px-4 py-4 text-right font-semibold">Estoque atual</th><th className="min-w-64 px-4 py-4 font-semibold">Ações</th><th className="px-4 py-4 font-semibold">Data inicial</th><th className="px-4 py-4 font-semibold">Data término</th><th className="px-4 py-4 text-right font-semibold">Taxa de giro</th><th className="px-6 py-4 text-right font-semibold">Venda</th></> : <><th className="px-4 py-4 text-right font-semibold">Qtd. recebida</th><th className="px-4 py-4 text-right font-semibold">Qtd. vendida</th><th className="px-4 py-4 text-right font-semibold">Estoque atual</th><th className="px-4 py-4 text-right font-semibold">% Giro</th><th className="px-4 py-4 text-right font-semibold">Dias em estoque</th><th className="px-4 py-4 text-right font-semibold">Faturamento líquido</th><th className="px-4 py-4 text-right font-semibold">CMV</th><th className="px-4 py-4 text-right font-semibold">Lucro bruto</th><th className="px-4 py-4 text-right font-semibold">Margem bruta</th><th className="px-6 py-4 text-right font-semibold">Lucro bruto/dia</th></>}</tr></thead>
         <tbody className="divide-y divide-[#ecece6]">
-          {loading ? Array.from({ length: 5 }).map((_, index) => <tr key={index}>{Array.from({ length: commercialMode ? 9 : 8 }).map((__, cell) => <td key={cell} className="px-4 py-4"><Skeleton className="h-5 w-full" /></td>)}</tr>) : rows.length ? rows.map((row) => {
+          {loading ? Array.from({ length: 5 }).map((_, index) => <tr key={index}>{Array.from({ length: commercialMode ? 9 : 13 }).map((__, cell) => <td key={cell} className="px-4 py-4"><Skeleton className="h-5 w-full" /></td>)}</tr>) : rows.length ? rows.map((row) => {
             const rowKey = `${row.store}|${row.product}|${row.color}`;
             const selectedAction = commercialActions[rowKey];
             const salesInPeriod = salesDuringAction(row, selectedAction);
-            return <tr key={rowKey} className="hover:bg-[#fafaf7]"><td className="px-6 py-4 font-medium">{row.product}</td><td className="px-4 py-4">{row.color}</td><td className="px-4 py-4"><span className="rounded-full bg-[#f0f1eb] px-2.5 py-1 text-xs font-medium">{row.storeLabel}</span></td>{commercialMode ? <><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.currentStock)}</td><td className="px-4 py-3"><NativeSelect aria-label={`Ação comercial para ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} className="w-full min-w-60" value={selectedAction?.action || ''} onChange={(event) => updateCommercialAction(rowKey, event.target.value)}><NativeSelectOption value="">Selecionar ação</NativeSelectOption>{COMMERCIAL_ACTIONS.map((action) => <NativeSelectOption key={action} value={action}>{action}</NativeSelectOption>)}</NativeSelect></td><td className="px-4 py-4 whitespace-nowrap tabular-nums">{selectedAction?.startedAt ? shortDate.format(new Date(selectedAction.startedAt)) : '—'}</td><td className="px-4 py-3"><Input type="date" aria-label={`Data de término da ação para ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} className="min-w-36" disabled={!selectedAction?.startedAt} min={selectedAction?.startedAt ? localDateKey(new Date(selectedAction.startedAt)) : undefined} value={selectedAction?.endedAt || ''} onChange={(event) => updateCommercialEndDate(rowKey, event.target.value)} /></td></> : <><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.sent)}</td><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.sold)}</td><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.currentStock)}</td></>}<td className="px-4 py-4 text-right"><div className="ml-auto flex w-28 items-center justify-end gap-2"><progress aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} max={100} value={Math.min(row.turnoverRate, 100)} className="h-1.5 w-14 accent-[#171817]" /><span className="w-12 text-right font-semibold tabular-nums">{decimal.format(row.turnoverRate)}%</span></div></td><td className="px-6 py-4 text-right font-semibold tabular-nums">{commercialMode ? salesInPeriod == null ? '—' : decimal.format(salesInPeriod) : row.averageDays == null ? '—' : decimal.format(row.averageDays)}</td></tr>;
-          }) : <tr><td colSpan={commercialMode ? 9 : 8} className="px-6 py-14 text-center text-[#74776f]">{emptyMessage}</td></tr>}
+            return <tr key={rowKey} className="hover:bg-[#fafaf7]"><td className="px-6 py-4 font-medium">{row.product}</td><td className="px-4 py-4">{row.color}</td><td className="px-4 py-4"><span className="rounded-full bg-[#f0f1eb] px-2.5 py-1 text-xs font-medium">{row.storeLabel}</span></td>{commercialMode ? <><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.currentStock)}</td><td className="px-4 py-3"><NativeSelect aria-label={`Ação comercial para ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} className="w-full min-w-60" value={selectedAction?.action || ''} onChange={(event) => updateCommercialAction(rowKey, event.target.value)}><NativeSelectOption value="">Selecionar ação</NativeSelectOption>{COMMERCIAL_ACTIONS.map((action) => <NativeSelectOption key={action} value={action}>{action}</NativeSelectOption>)}</NativeSelect></td><td className="px-4 py-4 whitespace-nowrap tabular-nums">{selectedAction?.startedAt ? shortDate.format(new Date(selectedAction.startedAt)) : '—'}</td><td className="px-4 py-3"><Input type="date" aria-label={`Data de término da ação para ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} className="min-w-36" disabled={!selectedAction?.startedAt} min={selectedAction?.startedAt ? localDateKey(new Date(selectedAction.startedAt)) : undefined} value={selectedAction?.endedAt || ''} onChange={(event) => updateCommercialEndDate(rowKey, event.target.value)} /></td><td className="px-4 py-4 text-right"><div className="ml-auto flex w-28 items-center justify-end gap-2"><progress aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} max={100} value={Math.min(row.turnoverRate, 100)} className="h-1.5 w-14 accent-[#171817]" /><span className="w-12 text-right font-semibold tabular-nums">{decimal.format(row.turnoverRate)}%</span></div></td><td className="px-6 py-4 text-right font-semibold tabular-nums">{salesInPeriod == null ? '—' : decimal.format(salesInPeriod)}</td></> : <><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.sent)}</td><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.sold)}</td><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.currentStock)}</td><td className="px-4 py-4 text-right"><div className="ml-auto flex w-28 items-center justify-end gap-2"><progress aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} max={100} value={Math.min(row.turnoverRate, 100)} className="h-1.5 w-14 accent-[#171817]" /><span className="w-12 text-right font-semibold tabular-nums">{decimal.format(row.turnoverRate)}%</span></div></td><td className="px-4 py-4 text-right tabular-nums">{row.averageDays == null ? '—' : decimal.format(row.averageDays)}</td><td className="px-4 py-4 text-right font-medium tabular-nums">{currency.format(row.netRevenue)}</td><td className="px-4 py-4 text-right tabular-nums">{row.cmv == null ? 'Sem custo' : currency.format(row.cmv)}</td><td className="px-4 py-4 text-right font-semibold tabular-nums">{row.grossProfit == null ? '—' : currency.format(row.grossProfit)}</td><td className="px-4 py-4 text-right font-semibold tabular-nums">{row.grossMargin == null ? '—' : `${decimal.format(row.grossMargin)}%`}</td><td className="px-6 py-4 text-right font-semibold tabular-nums">{row.grossProfitPerDay == null ? '—' : currency.format(row.grossProfitPerDay)}</td></>}</tr>;
+          }) : <tr><td colSpan={commercialMode ? 9 : 13} className="px-6 py-14 text-center text-[#74776f]">{emptyMessage}</td></tr>}
         </tbody>
       </table>
     </div>
@@ -250,12 +251,23 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
       if (!periodSelected) return sum + (row.averageDays || 0) * row.sold;
       return sum + weightedDaysDuringAction(row, commercialActions[`${row.store}|${row.product}|${row.color}`]);
     }, 0);
+    const netRevenue = visibleRows.reduce((sum, row) => sum + row.netRevenue, 0);
+    const missingCostRows = visibleRows.filter((row) => row.sold > 0 && row.missingCost).length;
+    const cmv = missingCostRows ? null : visibleRows.reduce((sum, row) => sum + (row.cmv || 0), 0);
+    const grossProfit = cmv == null ? null : netRevenue - cmv;
+    const averageDays = sold ? weightedDays / sold : null;
     return {
       sent,
       sold,
       currentStock: Math.max(sent - sold, 0),
       turnoverRate: sent ? (sold / sent) * 100 : 0,
-      averageDays: sold ? weightedDays / sold : null,
+      averageDays,
+      netRevenue,
+      cmv,
+      grossProfit,
+      grossMargin: netRevenue && grossProfit != null ? (grossProfit / netRevenue) * 100 : null,
+      grossProfitPerDay: averageDays == null || grossProfit == null ? null : grossProfit / Math.max(averageDays, 1),
+      missingCostRows,
     };
   }, [activeCommercialPeriod, commercialActions, commercialMode, data, visibleRows]);
   const rowsWithTurnover = useMemo(() => visibleRows.filter((row) => {
@@ -280,7 +292,7 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
     </section>
 
     {error ? <div role="alert" className="mt-6 rounded-2xl border border-[#e6b7b2] bg-[#fff3f1] px-4 py-3 text-sm text-[#8c2f28]"><span className="font-semibold">Não foi possível calcular o giro.</span> {error}</div> : null}
-    {data?.pendingSyncs?.length ? <div className="mt-6 rounded-2xl border border-[#b8d2e8] bg-[#f0f8ff] px-4 py-3 text-sm text-[#285777]">Sincronização inicial em andamento: {data.pendingSyncs.length} {data.pendingSyncs.length === 1 ? 'período restante' : 'períodos restantes'}. Os resultados já concluídos foram salvos.</div> : data?.warnings?.length ? <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">Dados parciais do Tiny: {data.warnings.join(' • ')}</div> : null}
+    {data?.pendingSyncs?.length ? <div className="mt-6 rounded-2xl border border-[#b8d2e8] bg-[#f0f8ff] px-4 py-3 text-sm text-[#285777]">Atualização financeira em andamento: {data.pendingSyncs.length} {data.pendingSyncs.length === 1 ? 'período restante' : 'períodos restantes'}. Os resultados concluídos já foram salvos.</div> : data?.warnings?.length ? <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">Atenção aos dados: {data.warnings.join(' • ')}</div> : null}
 
     <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Resumo do giro de estoque">
       <SummaryCard label="Peças enviadas" value={integer.format(summary?.sent || 0)} detail={periodActive ? 'Produtos com ações neste período' : searchActive ? 'Transferências dos produtos encontrados' : 'Transferências para Jardins e JK'} icon={PackageCheck} tone="dark" loading={loading} />
@@ -288,6 +300,13 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
       <SummaryCard label="Estoque atual" value={integer.format(summary?.currentStock || 0)} detail={periodActive ? 'Estoque atual dos produtos do período' : searchActive ? 'Estoque dos produtos encontrados' : 'Enviado menos vendido'} icon={Boxes} loading={loading} />
       <SummaryCard label="Taxa de giro" value={`${decimal.format(summary?.turnoverRate || 0)}%`} detail={periodActive ? 'Vendas do período sobre o enviado' : searchActive ? 'Giro calculado sobre a busca' : 'Vendido dividido pelo enviado'} icon={RefreshCw} loading={loading} />
       <SummaryCard label="Tempo médio" value={summary?.averageDays == null ? '—' : `${decimal.format(summary.averageDays)} dias`} detail={periodActive ? 'Tempo médio das vendas do período' : searchActive ? 'Tempo médio dos produtos encontrados' : 'Do envio até a venda (FIFO)'} icon={Clock3} loading={loading} />
+      {!commercialMode ? <>
+        <SummaryCard label="Faturamento líquido" value={currency.format(summary?.netRevenue || 0)} detail="Valor das peças vendidas no Tiny" icon={WalletCards} loading={loading} />
+        <SummaryCard label="CMV" value={summary?.cmv == null ? '—' : currency.format(summary.cmv)} detail={summary?.missingCostRows ? `${summary.missingCostRows} itens sem custo cadastrado` : 'Custo das mercadorias vendidas'} icon={DollarSign} loading={loading} />
+        <SummaryCard label="Lucro bruto" value={summary?.grossProfit == null ? '—' : currency.format(summary.grossProfit)} detail="Faturamento líquido menos CMV" icon={TrendingUp} tone="lime" loading={loading} />
+        <SummaryCard label="Margem bruta" value={summary?.grossMargin == null ? '—' : `${decimal.format(summary.grossMargin)}%`} detail="Lucro bruto sobre o faturamento" icon={Percent} loading={loading} />
+        <SummaryCard label="Lucro bruto/dia" value={summary?.grossProfitPerDay == null ? '—' : currency.format(summary.grossProfitPerDay)} detail="Eficiência do capital em estoque" icon={Gauge} tone="dark" loading={loading} />
+      </> : null}
     </section>
 
     {commercialMode ? <>
