@@ -11,6 +11,7 @@ export type TurnoverRow = {
   currentStock: number;
   turnoverRate: number;
   averageDays: number | null;
+  salesByDate: Record<string, number>;
 };
 
 export type TurnoverResponse = {

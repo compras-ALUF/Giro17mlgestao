@@ -26,8 +26,21 @@ const COMMERCIAL_ACTIONS_STORAGE_KEY = 'aluf-commercial-product-actions';
 type CommercialAction = {
   action: string;
   startedAt: string;
-  soldAtStart: number;
+  endedAt: string;
 };
+
+function localDateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function salesDuringAction(row: TurnoverRow, selectedAction?: CommercialAction) {
+  if (!selectedAction?.startedAt || !selectedAction.endedAt) return null;
+  const start = localDateKey(new Date(selectedAction.startedAt));
+  return Object.entries(row.salesByDate || {}).reduce(
+    (sum, [date, quantity]) => date >= start && date <= selectedAction.endedAt ? sum + quantity : sum,
+    0,
+  );
+}
 
 function SummaryCard({ label, value, detail, icon: Icon, tone = 'light', loading }: {
   label: string;
@@ -59,6 +72,7 @@ function InventoryRowsTable({
   commercialMode,
   commercialActions,
   updateCommercialAction,
+  updateCommercialEndDate,
 }: {
   id: string;
   title: string;
@@ -68,20 +82,21 @@ function InventoryRowsTable({
   loading: boolean;
   commercialMode: boolean;
   commercialActions: Record<string, CommercialAction>;
-  updateCommercialAction: (key: string, action: string, soldAtStart: number) => void;
+  updateCommercialAction: (key: string, action: string) => void;
+  updateCommercialEndDate: (key: string, endedAt: string) => void;
 }) {
   return <section className="mt-5 overflow-hidden rounded-[1.5rem] border border-[#deded8] bg-white" aria-labelledby={id}>
     <div className="flex flex-col justify-between gap-2 border-b border-[#e5e6df] p-5 sm:flex-row sm:items-end sm:p-7"><div><h2 id={id} className="text-xl font-semibold tracking-[-0.035em]">{title}</h2><p className="mt-1 text-sm text-[#74776f]">{subtitle}</p></div><span className="text-xs text-[#777a72]">Planilha atualizada a cada 5 minutos</span></div>
     <div className="overflow-x-auto">
-      <table aria-label={commercialMode ? `${title}: performance comercial por cor e loja` : 'Produtos enviados, vendidos e giro por cor e loja'} className="w-full min-w-[1100px] text-left text-sm">
-        <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]"><tr><th className="px-6 py-4 font-semibold">Produto</th><th className="px-4 py-4 font-semibold">Cor</th><th className="px-4 py-4 font-semibold">Loja</th>{commercialMode ? <><th className="px-4 py-4 text-right font-semibold">Estoque atual</th><th className="min-w-64 px-4 py-4 font-semibold">Ações</th><th className="px-4 py-4 font-semibold">Data inicial</th></> : <><th className="px-4 py-4 text-right font-semibold">Enviado</th><th className="px-4 py-4 text-right font-semibold">Vendido</th><th className="px-4 py-4 text-right font-semibold">Estoque atual</th></>}<th className="px-4 py-4 text-right font-semibold">Taxa de giro</th><th className="px-6 py-4 text-right font-semibold">{commercialMode ? 'Venda' : 'Dias para vender'}</th></tr></thead>
+      <table aria-label={commercialMode ? `${title}: performance comercial por cor e loja` : 'Produtos enviados, vendidos e giro por cor e loja'} className={`w-full text-left text-sm ${commercialMode ? 'min-w-[1240px]' : 'min-w-[1100px]'}`}>
+        <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]"><tr><th className="px-6 py-4 font-semibold">Produto</th><th className="px-4 py-4 font-semibold">Cor</th><th className="px-4 py-4 font-semibold">Loja</th>{commercialMode ? <><th className="px-4 py-4 text-right font-semibold">Estoque atual</th><th className="min-w-64 px-4 py-4 font-semibold">Ações</th><th className="px-4 py-4 font-semibold">Data inicial</th><th className="px-4 py-4 font-semibold">Data término</th></> : <><th className="px-4 py-4 text-right font-semibold">Enviado</th><th className="px-4 py-4 text-right font-semibold">Vendido</th><th className="px-4 py-4 text-right font-semibold">Estoque atual</th></>}<th className="px-4 py-4 text-right font-semibold">Taxa de giro</th><th className="px-6 py-4 text-right font-semibold">{commercialMode ? 'Venda' : 'Dias para vender'}</th></tr></thead>
         <tbody className="divide-y divide-[#ecece6]">
-          {loading ? Array.from({ length: 5 }).map((_, index) => <tr key={index}>{Array.from({ length: 8 }).map((__, cell) => <td key={cell} className="px-4 py-4"><Skeleton className="h-5 w-full" /></td>)}</tr>) : rows.length ? rows.map((row) => {
+          {loading ? Array.from({ length: 5 }).map((_, index) => <tr key={index}>{Array.from({ length: commercialMode ? 9 : 8 }).map((__, cell) => <td key={cell} className="px-4 py-4"><Skeleton className="h-5 w-full" /></td>)}</tr>) : rows.length ? rows.map((row) => {
             const rowKey = `${row.store}|${row.product}|${row.color}`;
             const selectedAction = commercialActions[rowKey];
-            const salesAfterAction = selectedAction?.startedAt ? Math.max(row.sold - selectedAction.soldAtStart, 0) : null;
-            return <tr key={rowKey} className="hover:bg-[#fafaf7]"><td className="px-6 py-4 font-medium">{row.product}</td><td className="px-4 py-4">{row.color}</td><td className="px-4 py-4"><span className="rounded-full bg-[#f0f1eb] px-2.5 py-1 text-xs font-medium">{row.storeLabel}</span></td>{commercialMode ? <><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.currentStock)}</td><td className="px-4 py-3"><NativeSelect aria-label={`Ação comercial para ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} className="w-full min-w-60" value={selectedAction?.action || ''} onChange={(event) => updateCommercialAction(rowKey, event.target.value, row.sold)}><NativeSelectOption value="">Selecionar ação</NativeSelectOption>{COMMERCIAL_ACTIONS.map((action) => <NativeSelectOption key={action} value={action}>{action}</NativeSelectOption>)}</NativeSelect></td><td className="px-4 py-4 whitespace-nowrap tabular-nums">{selectedAction?.startedAt ? shortDate.format(new Date(selectedAction.startedAt)) : '—'}</td></> : <><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.sent)}</td><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.sold)}</td><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.currentStock)}</td></>}<td className="px-4 py-4 text-right"><div className="ml-auto flex w-28 items-center justify-end gap-2"><progress aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} max={100} value={Math.min(row.turnoverRate, 100)} className="h-1.5 w-14 accent-[#171817]" /><span className="w-12 text-right font-semibold tabular-nums">{decimal.format(row.turnoverRate)}%</span></div></td><td className="px-6 py-4 text-right font-semibold tabular-nums">{commercialMode ? salesAfterAction == null ? '—' : decimal.format(salesAfterAction) : row.averageDays == null ? '—' : decimal.format(row.averageDays)}</td></tr>;
-          }) : <tr><td colSpan={8} className="px-6 py-14 text-center text-[#74776f]">{emptyMessage}</td></tr>}
+            const salesInPeriod = salesDuringAction(row, selectedAction);
+            return <tr key={rowKey} className="hover:bg-[#fafaf7]"><td className="px-6 py-4 font-medium">{row.product}</td><td className="px-4 py-4">{row.color}</td><td className="px-4 py-4"><span className="rounded-full bg-[#f0f1eb] px-2.5 py-1 text-xs font-medium">{row.storeLabel}</span></td>{commercialMode ? <><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.currentStock)}</td><td className="px-4 py-3"><NativeSelect aria-label={`Ação comercial para ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} className="w-full min-w-60" value={selectedAction?.action || ''} onChange={(event) => updateCommercialAction(rowKey, event.target.value)}><NativeSelectOption value="">Selecionar ação</NativeSelectOption>{COMMERCIAL_ACTIONS.map((action) => <NativeSelectOption key={action} value={action}>{action}</NativeSelectOption>)}</NativeSelect></td><td className="px-4 py-4 whitespace-nowrap tabular-nums">{selectedAction?.startedAt ? shortDate.format(new Date(selectedAction.startedAt)) : '—'}</td><td className="px-4 py-3"><Input type="date" aria-label={`Data de término da ação para ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} className="min-w-36" disabled={!selectedAction?.startedAt} min={selectedAction?.startedAt ? localDateKey(new Date(selectedAction.startedAt)) : undefined} value={selectedAction?.endedAt || ''} onChange={(event) => updateCommercialEndDate(rowKey, event.target.value)} /></td></> : <><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.sent)}</td><td className="px-4 py-4 text-right font-semibold tabular-nums">{decimal.format(row.sold)}</td><td className="px-4 py-4 text-right tabular-nums">{decimal.format(row.currentStock)}</td></>}<td className="px-4 py-4 text-right"><div className="ml-auto flex w-28 items-center justify-end gap-2"><progress aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`} max={100} value={Math.min(row.turnoverRate, 100)} className="h-1.5 w-14 accent-[#171817]" /><span className="w-12 text-right font-semibold tabular-nums">{decimal.format(row.turnoverRate)}%</span></div></td><td className="px-6 py-4 text-right font-semibold tabular-nums">{commercialMode ? salesInPeriod == null ? '—' : decimal.format(salesInPeriod) : row.averageDays == null ? '—' : decimal.format(row.averageDays)}</td></tr>;
+          }) : <tr><td colSpan={commercialMode ? 9 : 8} className="px-6 py-14 text-center text-[#74776f]">{emptyMessage}</td></tr>}
         </tbody>
       </table>
     </div>
@@ -143,7 +158,7 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
         const parsed = JSON.parse(saved) as Record<string, string | CommercialAction>;
         const migrated = Object.fromEntries(Object.entries(parsed).map(([key, value]) => [
           key,
-          typeof value === 'string' ? { action: value, startedAt: '', soldAtStart: 0 } : value,
+          typeof value === 'string' ? { action: value, startedAt: '', endedAt: '' } : { ...value, endedAt: value.endedAt || '' },
         ]));
         setCommercialActions(migrated);
       }
@@ -152,15 +167,28 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
     }
   }, [commercialMode]);
 
-  const updateCommercialAction = useCallback((key: string, action: string, soldAtStart: number) => {
+  const updateCommercialAction = useCallback((key: string, action: string) => {
     setCommercialActions((current) => {
       const next = { ...current };
-      if (action) next[key] = { action, startedAt: new Date().toISOString(), soldAtStart };
+      if (action) next[key] = { action, startedAt: new Date().toISOString(), endedAt: '' };
       else delete next[key];
       try {
         window.localStorage.setItem(COMMERCIAL_ACTIONS_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // A seleção continua disponível durante a sessão se o navegador bloquear o armazenamento.
+      }
+      return next;
+    });
+  }, []);
+
+  const updateCommercialEndDate = useCallback((key: string, endedAt: string) => {
+    setCommercialActions((current) => {
+      if (!current[key]) return current;
+      const next = { ...current, [key]: { ...current[key], endedAt } };
+      try {
+        window.localStorage.setItem(COMMERCIAL_ACTIONS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // A data continua disponível durante a sessão se o navegador bloquear o armazenamento.
       }
       return next;
     });
@@ -209,9 +237,9 @@ export function InventoryTurnover({ active, mode = 'turnover' }: { active: boole
     </section>
 
     {commercialMode ? <>
-      <InventoryRowsTable id="products-with-turnover" title="Produtos com giro" subtitle={`${rowsWithTurnover.length} combinações com vendas`} emptyMessage="Nenhum produto com giro encontrado." rows={rowsWithTurnover} loading={loading && !data} commercialMode commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} />
-      <InventoryRowsTable id="products-without-turnover" title="Produtos sem giro" subtitle={`${rowsWithoutTurnover.length} combinações sem vendas`} emptyMessage="Nenhum produto sem giro encontrado." rows={rowsWithoutTurnover} loading={loading && !data} commercialMode commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} />
-    </> : <InventoryRowsTable id="turnover-table-title" title="Lista de envios e giro" subtitle={`${filteredRows.length} combinações de produto, cor e loja`} emptyMessage="Nenhum produto encontrado." rows={filteredRows} loading={loading && !data} commercialMode={false} commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} />}
+      <InventoryRowsTable id="products-with-turnover" title="Produtos com giro" subtitle={`${rowsWithTurnover.length} combinações com vendas`} emptyMessage="Nenhum produto com giro encontrado." rows={rowsWithTurnover} loading={loading && !data} commercialMode commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} updateCommercialEndDate={updateCommercialEndDate} />
+      <InventoryRowsTable id="products-without-turnover" title="Produtos sem giro" subtitle={`${rowsWithoutTurnover.length} combinações sem vendas`} emptyMessage="Nenhum produto sem giro encontrado." rows={rowsWithoutTurnover} loading={loading && !data} commercialMode commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} updateCommercialEndDate={updateCommercialEndDate} />
+    </> : <InventoryRowsTable id="turnover-table-title" title="Lista de envios e giro" subtitle={`${filteredRows.length} combinações de produto, cor e loja`} emptyMessage="Nenhum produto encontrado." rows={filteredRows} loading={loading && !data} commercialMode={false} commercialActions={commercialActions} updateCommercialAction={updateCommercialAction} updateCommercialEndDate={updateCommercialEndDate} />}
     <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row"><p>Vendas são atribuídas ao lote enviado mais antigo disponível (FIFO).</p><p>{data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(data.updatedAt))}` : 'Aguardando sincronização'}</p></footer>
   </div>;
 }

@@ -24,6 +24,10 @@ function monthKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
+function dateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 function monthsBetween(start: Date, end: Date) {
   const months: string[] = [];
   const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
@@ -41,6 +45,7 @@ function fifoResult(shipments: Shipment[], sales: SoldItemEvent[]) {
     .map((item) => ({ date: item.date, remaining: item.quantity }));
   let sold = 0;
   let weightedDays = 0;
+  const salesByDate: Record<string, number> = {};
   for (const sale of sales.sort((a, b) => a.date.getTime() - b.date.getTime())) {
     let remainingSale = sale.quantity;
     for (const lot of lots) {
@@ -52,9 +57,11 @@ function fifoResult(shipments: Shipment[], sales: SoldItemEvent[]) {
       remainingSale -= matched;
       sold += matched;
       weightedDays += matched * days;
+      const saleDate = dateKey(sale.date);
+      salesByDate[saleDate] = (salesByDate[saleDate] || 0) + matched;
     }
   }
-  return { sold, weightedDays };
+  return { sold, weightedDays, salesByDate };
 }
 
 type CachedSalesSlice = {
@@ -143,6 +150,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       currentStock: Math.max(sent - result.sold, 0),
       turnoverRate: sent ? (result.sold / sent) * 100 : 0,
       averageDays: result.sold ? result.weightedDays / result.sold : null,
+      salesByDate: result.salesByDate,
     };
   }).sort((a, b) => b.turnoverRate - a.turnoverRate || b.sold - a.sold || a.product.localeCompare(b.product, 'pt-BR'));
 
