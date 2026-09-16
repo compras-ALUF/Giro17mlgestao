@@ -28,6 +28,10 @@ type TinyOrder = TinyOrderSummary & {
   itens?: Array<{ item: TinyItem }>;
   id_vendedor?: string | number;
   nome_vendedor?: string;
+  ecommerce?: {
+    nomeEcommerce?: string;
+    canalVenda?: string;
+  };
 };
 
 type TinyEnvelope = {
@@ -144,6 +148,12 @@ function cacheDuration(month: string) {
   return month === current ? 15 * 60_000 : 24 * 60 * 60_000;
 }
 
+function isDizyCommerceOrder(order: TinyOrder) {
+  const ecommerceName = normalizeProductName(order.ecommerce?.nomeEcommerce || '');
+  const salesChannel = normalizeProductName(order.ecommerce?.canalVenda || '');
+  return ecommerceName.includes('DIZY') || salesChannel.includes('DIZY');
+}
+
 async function loadStoreOrders(
   store: Exclude<StoreId, 'all'>,
   month: string,
@@ -160,8 +170,9 @@ async function loadStoreOrders(
     pending = (async () => {
       const orders = await listOrders(token, start, end);
       const details = await getOrderDetails(token, orders);
-      orderCache.set(key, { orders: details, expiresAt: Date.now() + cacheDuration(month) });
-      return details;
+      const storeOrders = store === 'escritorio' ? details.filter(isDizyCommerceOrder) : details;
+      orderCache.set(key, { orders: storeOrders, expiresAt: Date.now() + cacheDuration(month) });
+      return storeOrders;
     })();
     inFlightLoads.set(key, pending);
     void pending.finally(() => inFlightLoads.delete(key)).catch(() => undefined);
