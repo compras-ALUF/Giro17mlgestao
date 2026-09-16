@@ -2,7 +2,7 @@ import { getShipments } from './shipments';
 import { displayProductName, getSoldItemEventsForPeriod } from './tiny';
 import { collection17ProductIdentity, normalizeProductName } from './collection-17';
 import { readPersistentCache, writePersistentCache } from './persistent-cache';
-import { getProductCosts } from './product-costs';
+import { getProductCosts, productCostKey } from './product-costs';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const DAY_MS = 86_400_000;
@@ -168,7 +168,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     const result = fifoResult(items, saleGroups.get(key) || []);
     const store = items[0].store;
     const averageDays = result.sold ? result.weightedDays / result.sold : null;
-    const unitCost = costResult.costs.get(normalizeProductName(product));
+    const unitCost = costResult.costs.get(productCostKey(product, color));
     const cmv = unitCost == null ? null : unitCost * result.sold;
     const currentStock = Math.max(sent - result.sold, 0);
     const inventoryCost = unitCost == null ? null : unitCost * currentStock;
