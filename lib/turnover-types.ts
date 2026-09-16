@@ -15,6 +15,7 @@ export type TurnoverRow = {
   weightedDaysByDate: Record<string, number>;
   netRevenue: number;
   cmv: number | null;
+  inventoryCost: number | null;
   grossProfit: number | null;
   grossMargin: number | null;
   grossProfitPerDay: number | null;

@@ -170,6 +170,8 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     const averageDays = result.sold ? result.weightedDays / result.sold : null;
     const unitCost = costResult.costs.get(normalizeProductName(product));
     const cmv = unitCost == null ? null : unitCost * result.sold;
+    const currentStock = Math.max(sent - result.sold, 0);
+    const inventoryCost = unitCost == null ? null : unitCost * currentStock;
     const grossProfit = cmv == null ? null : result.netRevenue - cmv;
     return {
       product,
@@ -179,13 +181,14 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       storeLabel: STORE_LABELS[store],
       sent,
       sold: result.sold,
-      currentStock: Math.max(sent - result.sold, 0),
+      currentStock,
       turnoverRate: sent ? (result.sold / sent) * 100 : 0,
       averageDays,
       salesByDate: result.salesByDate,
       weightedDaysByDate: result.weightedDaysByDate,
       netRevenue: result.netRevenue,
       cmv,
+      inventoryCost,
       grossProfit,
       grossMargin: result.netRevenue && grossProfit != null ? (grossProfit / result.netRevenue) * 100 : null,
       grossProfitPerDay: averageDays == null || grossProfit == null ? null : grossProfit / Math.max(averageDays, 1),
