@@ -102,6 +102,93 @@ function formatDateKey(value: string) {
   return `${day}/${month}/${year}`;
 }
 
+function groupRowsByProduct(rows: TurnoverRow[]) {
+  const groups = new Map<string, TurnoverRow[]>();
+  for (const row of rows) {
+    const key = row.baseProduct.trim().toLocaleUpperCase('pt-BR');
+    groups.set(key, [...(groups.get(key) || []), row]);
+  }
+
+  return [...groups.values()]
+    .map((group) => {
+      const first = group[0];
+      const inventoryRows = group.filter((row) => row.inventoryTracked);
+      const sent = group.reduce((sum, row) => sum + row.sent, 0);
+      const sold = group.reduce((sum, row) => sum + row.sold, 0);
+      const currentStock = group.reduce((sum, row) => sum + row.currentStock, 0);
+      const inventorySold = inventoryRows.reduce((sum, row) => sum + row.sold, 0);
+      const weightedDays = inventoryRows.reduce(
+        (sum, row) => sum + (row.averageDays || 0) * row.sold,
+        0,
+      );
+      const averageDays = inventorySold ? weightedDays / inventorySold : null;
+      const netRevenue = group.reduce((sum, row) => sum + row.netRevenue, 0);
+      const costedRows = group.filter((row) => !row.missingCost);
+      const costedRevenue = costedRows.reduce((sum, row) => sum + row.netRevenue, 0);
+      const hasCostedSale = costedRows.some((row) => row.sold > 0);
+      const cmv = hasCostedSale
+        ? costedRows.reduce((sum, row) => sum + (row.cmv || 0), 0)
+        : sold > 0
+          ? null
+          : 0;
+      const inventoryCost = group.some(
+        (row) => row.currentStock > 0 && row.inventoryCost == null,
+      )
+        ? null
+        : group.reduce((sum, row) => sum + (row.inventoryCost || 0), 0);
+      const grossProfit = hasCostedSale
+        ? costedRows.reduce((sum, row) => sum + (row.grossProfit || 0), 0)
+        : sold > 0
+          ? null
+          : 0;
+      const salesByDate: Record<string, number> = {};
+      const weightedDaysByDate: Record<string, number> = {};
+      for (const row of group) {
+        for (const [date, quantity] of Object.entries(row.salesByDate || {})) {
+          salesByDate[date] = (salesByDate[date] || 0) + quantity;
+        }
+        for (const [date, days] of Object.entries(row.weightedDaysByDate || {})) {
+          weightedDaysByDate[date] = (weightedDaysByDate[date] || 0) + days;
+        }
+      }
+
+      return {
+        ...first,
+        product: first.baseProduct,
+        baseProduct: first.baseProduct,
+        color: 'Cores unificadas',
+        storeLabel: 'Lojas unificadas',
+        inventoryTracked: inventoryRows.length > 0,
+        sent,
+        sold,
+        currentStock,
+        turnoverRate: sent ? (inventorySold / sent) * 100 : 0,
+        averageDays,
+        salesByDate,
+        weightedDaysByDate,
+        netRevenue,
+        cmv,
+        inventoryCost,
+        grossProfit,
+        grossMargin:
+          costedRevenue && grossProfit != null
+            ? (grossProfit / costedRevenue) * 100
+            : null,
+        grossProfitPerDay:
+          averageDays == null || grossProfit == null
+            ? null
+            : grossProfit / Math.max(averageDays, 1),
+        missingCost: group.some((row) => row.sold > 0 && row.missingCost),
+      } satisfies TurnoverRow;
+    })
+    .sort(
+      (a, b) =>
+        b.turnoverRate - a.turnoverRate ||
+        b.sold - a.sold ||
+        a.product.localeCompare(b.product, 'pt-BR'),
+    );
+}
+
 function SummaryCard({
   label,
   value,
@@ -242,7 +329,6 @@ function InventoryRowsTable({
             ) : (
               <tr>
                 <th className="px-6 py-4 font-semibold">Produto</th>
-                <th className="px-4 py-4 font-semibold">Loja</th>
                 <th className="px-4 py-4 font-semibold">Estoque</th>
                 <th className="px-4 py-4 font-semibold">Giro</th>
                 <th className="px-6 py-4 font-semibold">
@@ -256,7 +342,7 @@ function InventoryRowsTable({
               Array.from({ length: 5 }).map((_, index) => (
                 <tr key={index}>
                   {Array.from({
-                    length: commercialMode ? (showCommercialCmv ? 5 : 9) : 5,
+                    length: commercialMode ? (showCommercialCmv ? 5 : 9) : 4,
                   }).map((__, cell) => (
                     <td key={cell} className="px-4 py-4">
                       <Skeleton className="h-5 w-full" />
@@ -542,12 +628,6 @@ function InventoryRowsTable({
                       >
                         {row.product}
                       </p>
-                      <p className="mt-1 text-xs text-[#74776f]">{row.color}</p>
-                    </td>
-                    <td className="px-4 py-4">
-                      <span className="rounded-full bg-[#f0f1eb] px-2.5 py-1 text-xs font-medium">
-                        {row.storeLabel}
-                      </span>
                     </td>
                     <td className="px-4 py-4">
                       <div className="grid grid-cols-3 gap-3 text-right tabular-nums">
@@ -935,13 +1015,17 @@ export function InventoryTurnover({
     data,
     visibleRows,
   ]);
+  const tableRows = useMemo(
+    () => (commercialMode ? visibleRows : groupRowsByProduct(visibleRows)),
+    [commercialMode, visibleRows],
+  );
   const rowsWithTurnover = useMemo(
-    () => visibleRows.filter((row) => row.sold > 0),
-    [visibleRows],
+    () => tableRows.filter((row) => row.sold > 0),
+    [tableRows],
   );
   const rowsWithoutTurnover = useMemo(
-    () => visibleRows.filter((row) => row.sold <= 0),
-    [visibleRows],
+    () => tableRows.filter((row) => row.sold <= 0),
+    [tableRows],
   );
   const searchActive = Boolean(search.trim());
   const salesOnlyStore = store === 'escritorio';
@@ -1261,9 +1345,9 @@ export function InventoryTurnover({
         <InventoryRowsTable
           id="turnover-table-title"
           title="Lista de envios e giro"
-          subtitle={`${visibleRows.length} combinações de produto, cor e loja`}
+          subtitle={`${tableRows.length} produtos agrupados, com cores e lojas unificadas`}
           emptyMessage="Nenhum produto encontrado."
-          rows={visibleRows}
+          rows={tableRows}
           loading={loading && !data}
           commercialMode={false}
           financialsPending={financialsPending}
