@@ -368,7 +368,7 @@ function InventoryRowsTable({
                     <Input
                       aria-label="Filtrar por produto"
                       className="h-8 bg-white text-xs"
-                      placeholder="Buscar produto"
+                      placeholder="Incluir filtro"
                       value={columnFilters?.product || ''}
                       onChange={(event) => updateColumnFilter?.('product', event.target.value)}
                     />
