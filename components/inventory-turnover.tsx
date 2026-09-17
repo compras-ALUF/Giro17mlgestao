@@ -294,7 +294,12 @@ function InventoryRowsTable({
                   return (
                     <tr key={rowKey} className="align-top hover:bg-[#fafaf7]">
                       <td className="px-5 py-4">
-                        <p className="font-medium">{row.product}</p>
+                        <p
+                          className={row.sold > 0 && row.missingCost ? 'font-medium text-[#b42318]' : 'font-medium'}
+                          title={row.sold > 0 && row.missingCost ? 'Produto sem CMV cadastrado' : undefined}
+                        >
+                          {row.product}
+                        </p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[#74776f]">
                           <span>{row.color}</span>
                           <span aria-hidden="true">·</span>
@@ -450,7 +455,12 @@ function InventoryRowsTable({
                 if (commercialMode)
                   return (
                     <tr key={rowKey} className="hover:bg-[#fafaf7]">
-                      <td className="px-6 py-4 font-medium">{row.product}</td>
+                      <td
+                        className={row.sold > 0 && row.missingCost ? 'px-6 py-4 font-medium text-[#b42318]' : 'px-6 py-4 font-medium'}
+                        title={row.sold > 0 && row.missingCost ? 'Produto sem CMV cadastrado' : undefined}
+                      >
+                        {row.product}
+                      </td>
                       <td className="px-4 py-4">{row.color}</td>
                       <td className="px-4 py-4">
                         <span className="rounded-full bg-[#f0f1eb] px-2.5 py-1 text-xs font-medium">
@@ -526,7 +536,12 @@ function InventoryRowsTable({
                 return (
                   <tr key={rowKey} className="align-top hover:bg-[#fafaf7]">
                     <td className="px-6 py-4">
-                      <p className="font-medium">{row.product}</p>
+                      <p
+                        className={row.sold > 0 && row.missingCost ? 'font-medium text-[#b42318]' : 'font-medium'}
+                        title={row.sold > 0 && row.missingCost ? 'Produto sem CMV cadastrado' : undefined}
+                      >
+                        {row.product}
+                      </p>
                       <p className="mt-1 text-xs text-[#74776f]">{row.color}</p>
                     </td>
                     <td className="px-4 py-4">
@@ -886,10 +901,13 @@ export function InventoryTurnover({
     const missingCostRows = visibleRows.filter(
       (row) => row.sold > 0 && row.missingCost,
     ).length;
-    const cmv = missingCostRows
-      ? null
-      : visibleRows.reduce((sum, row) => sum + (row.cmv || 0), 0);
-    const grossProfit = cmv == null ? null : netRevenue - cmv;
+    const costedRows = visibleRows.filter((row) => !row.missingCost);
+    const costedRevenue = costedRows.reduce(
+      (sum, row) => sum + row.netRevenue,
+      0,
+    );
+    const cmv = costedRows.reduce((sum, row) => sum + (row.cmv || 0), 0);
+    const grossProfit = costedRevenue - cmv;
     const averageDays = inventorySold ? weightedDays / inventorySold : null;
     return {
       sent,
@@ -901,8 +919,8 @@ export function InventoryTurnover({
       cmv,
       grossProfit,
       grossMargin:
-        netRevenue && grossProfit != null
-          ? (grossProfit / netRevenue) * 100
+        costedRevenue
+          ? (grossProfit / costedRevenue) * 100
           : null,
       grossProfitPerDay:
         averageDays == null || grossProfit == null
@@ -1159,9 +1177,7 @@ export function InventoryTurnover({
               detail={
                 financialsPending
                   ? 'Será exibido após concluir a atualização'
-                  : summary?.missingCostRows
-                    ? `${summary.missingCostRows} itens sem custo cadastrado`
-                    : 'Custo das mercadorias vendidas'
+                  : 'Custo das mercadorias vendidas'
               }
               icon={DollarSign}
               loading={loading}

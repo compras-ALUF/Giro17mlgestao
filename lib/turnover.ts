@@ -16,8 +16,10 @@ function summarizeRows(rows: TurnoverRow[]) {
   const weightedDays = inventoryRows.reduce((sum, row) => sum + (row.averageDays || 0) * row.sold, 0);
   const netRevenue = rows.reduce((sum, row) => sum + row.netRevenue, 0);
   const missingCostRows = rows.filter((row) => row.sold > 0 && row.missingCost).length;
-  const cmv = missingCostRows ? null : rows.reduce((sum, row) => sum + (row.cmv || 0), 0);
-  const grossProfit = cmv == null ? null : netRevenue - cmv;
+  const costedRows = rows.filter((row) => !row.missingCost);
+  const costedRevenue = costedRows.reduce((sum, row) => sum + row.netRevenue, 0);
+  const cmv = costedRows.reduce((sum, row) => sum + (row.cmv || 0), 0);
+  const grossProfit = costedRevenue - cmv;
   const averageDays = inventorySold ? weightedDays / inventorySold : null;
   return {
     sent,
@@ -28,7 +30,7 @@ function summarizeRows(rows: TurnoverRow[]) {
     netRevenue,
     cmv,
     grossProfit,
-    grossMargin: netRevenue && grossProfit != null ? (grossProfit / netRevenue) * 100 : null,
+    grossMargin: costedRevenue ? (grossProfit / costedRevenue) * 100 : null,
     grossProfitPerDay: averageDays == null || grossProfit == null ? null : grossProfit / Math.max(averageDays, 1),
     missingCostRows,
   };
@@ -246,9 +248,6 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       missingCost: unitCost == null,
     };
   }).sort((a, b) => b.turnoverRate - a.turnoverRate || b.sold - a.sold || a.product.localeCompare(b.product, 'pt-BR'));
-
-  const missingCostProducts = [...new Set(rows.filter((row) => row.sold > 0 && row.missingCost).map((row) => row.product))];
-  if (missingCostProducts.length) warnings.push(`${missingCostProducts.length} produto(s) vendido(s) estão sem CMV cadastrado`);
 
   const response: TurnoverResponse = {
     summary: summarizeRows(rows),
