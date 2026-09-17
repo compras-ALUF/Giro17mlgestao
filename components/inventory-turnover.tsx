@@ -270,6 +270,7 @@ function InventoryRowsTable({
   updateCommercialAction,
   updateCommercialEndDate,
   columnFilters,
+  productOptions = [],
   colorOptions = [],
   updateColumnFilter,
   clearColumnFilters,
@@ -287,6 +288,7 @@ function InventoryRowsTable({
   updateCommercialAction: (key: string, action: string) => void;
   updateCommercialEndDate: (key: string, endedAt: string) => void;
   columnFilters?: TurnoverColumnFilters;
+  productOptions?: string[];
   colorOptions?: string[];
   updateColumnFilter?: (key: keyof TurnoverColumnFilters, value: string) => void;
   clearColumnFilters?: () => void;
@@ -365,13 +367,19 @@ function InventoryRowsTable({
                 </tr>
                 <tr className="border-t border-[#e5e6df] normal-case tracking-normal">
                   <th className="px-6 pb-4 pt-2">
-                    <Input
+                    <NativeSelect
                       aria-label="Filtrar por produto"
-                      className="h-8 bg-white text-xs"
-                      placeholder="Incluir filtro"
+                      className="h-8 w-full bg-white text-xs"
                       value={columnFilters?.product || ''}
                       onChange={(event) => updateColumnFilter?.('product', event.target.value)}
-                    />
+                    >
+                      <NativeSelectOption value="">Todos os produtos</NativeSelectOption>
+                      {productOptions.map((product) => (
+                        <NativeSelectOption key={product} value={product}>
+                          {product}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
                   </th>
                   <th className="px-4 pb-4 pt-2">
                     <NativeSelect
@@ -1068,14 +1076,19 @@ export function InventoryTurnover({
       ),
     [tableRows],
   );
+  const turnoverProductOptions = useMemo(
+    () =>
+      [...new Set(tableRows.map((row) => row.product))].sort((a, b) =>
+        a.localeCompare(b, 'pt-BR'),
+      ),
+    [tableRows],
+  );
   const filteredTurnoverRows = useMemo(() => {
     if (commercialMode) return tableRows;
-    const productQuery = columnFilters.product.trim().toLocaleLowerCase('pt-BR');
     return tableRows.filter((row) => {
       const entry = getProductEntry(row.product, row.color);
       const matchesProduct =
-        !productQuery ||
-        row.product.toLocaleLowerCase('pt-BR').includes(productQuery);
+        !columnFilters.product || row.product === columnFilters.product;
       const matchesColor = !columnFilters.color || row.color === columnFilters.color;
       const matchesEntry =
         !columnFilters.entry || String(entry ?? '') === columnFilters.entry;
@@ -1520,6 +1533,7 @@ export function InventoryTurnover({
           updateCommercialAction={updateCommercialAction}
           updateCommercialEndDate={updateCommercialEndDate}
           columnFilters={columnFilters}
+          productOptions={turnoverProductOptions}
           colorOptions={turnoverColorOptions}
           updateColumnFilter={(key, value) =>
             setColumnFilters((current) => ({ ...current, [key]: value }))
