@@ -112,6 +112,9 @@ function groupRowsByProduct(rows: TurnoverRow[]) {
   return [...groups.values()]
     .map((group) => {
       const first = group[0];
+      const colors = [...new Set(group.map((row) => row.color))].sort((a, b) =>
+        a.localeCompare(b, 'pt-BR'),
+      );
       const inventoryRows = group.filter((row) => row.inventoryTracked);
       const sent = group.reduce((sum, row) => sum + row.sent, 0);
       const sold = group.reduce((sum, row) => sum + row.sold, 0);
@@ -156,7 +159,7 @@ function groupRowsByProduct(rows: TurnoverRow[]) {
         ...first,
         product: first.baseProduct,
         baseProduct: first.baseProduct,
-        color: 'Cores unificadas',
+        color: colors.join(', '),
         storeLabel: 'Lojas unificadas',
         inventoryTracked: inventoryRows.length > 0,
         sent,
@@ -329,6 +332,7 @@ function InventoryRowsTable({
             ) : (
               <tr>
                 <th className="px-6 py-4 font-semibold">Produto</th>
+                <th className="px-4 py-4 font-semibold">Cor</th>
                 <th className="px-4 py-4 font-semibold">Estoque</th>
                 <th className="px-4 py-4 font-semibold">Giro</th>
                 <th className="px-6 py-4 font-semibold">
@@ -342,7 +346,7 @@ function InventoryRowsTable({
               Array.from({ length: 5 }).map((_, index) => (
                 <tr key={index}>
                   {Array.from({
-                    length: commercialMode ? (showCommercialCmv ? 5 : 9) : 4,
+                    length: commercialMode ? (showCommercialCmv ? 5 : 9) : 5,
                   }).map((__, cell) => (
                     <td key={cell} className="px-4 py-4">
                       <Skeleton className="h-5 w-full" />
@@ -628,6 +632,9 @@ function InventoryRowsTable({
                       >
                         {row.product}
                       </p>
+                    </td>
+                    <td className="max-w-64 px-4 py-4 text-xs leading-5 text-[#666a62]">
+                      {row.color}
                     </td>
                     <td className="px-4 py-4">
                       <div className="grid grid-cols-3 gap-3 text-right tabular-nums">
@@ -1345,7 +1352,7 @@ export function InventoryTurnover({
         <InventoryRowsTable
           id="turnover-table-title"
           title="Lista de envios e giro"
-          subtitle={`${tableRows.length} produtos agrupados, com cores e lojas unificadas`}
+          subtitle={`${tableRows.length} produtos agrupados, com cores listadas e lojas unificadas`}
           emptyMessage="Nenhum produto encontrado."
           rows={tableRows}
           loading={loading && !data}
