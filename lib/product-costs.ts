@@ -1,5 +1,10 @@
 import { normalizeProductName } from './collection-17';
 
+const SHEET_ID = '1IY26JUvRDiRzQVObKY2VzapQhk0jDD9QXNB7YnnHT4g';
+const SHEET_GID = '0';
+const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${SHEET_GID}`;
+const CACHE_MS = 5 * 60_000;
+
 const PRODUCT_COST_ENTRIES: Array<[string, string, number]> = [
   ["BLAZER CAIS", "MILITAR", 387.49],
   ["BLAZER CAIS", "P&B", 270.77],
@@ -233,10 +238,88 @@ export function productCostKey(product: string, color: string) {
   return `${normalizeProductName(product)}|${normalizeProductName(color)}`;
 }
 
-const PRODUCT_COSTS = new Map(
+const FALLBACK_PRODUCT_COSTS = new Map(
   PRODUCT_COST_ENTRIES.map(([product, color, cost]) => [productCostKey(product, color), cost]),
 );
 
-export async function getProductCosts() {
-  return { costs: PRODUCT_COSTS, updatedAt: new Date().toISOString() };
+type ProductCostsResult = { costs: Map<string, number>; updatedAt: string };
+
+let cache: (ProductCostsResult & { expiresAt: number }) | null = null;
+let inFlight: Promise<ProductCostsResult> | null = null;
+
+function parseCsv(input: string) {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let value = '';
+  let quoted = false;
+  for (let index = 0; index < input.length; index += 1) {
+    const character = input[index];
+    if (quoted) {
+      if (character === '"' && input[index + 1] === '"') {
+        value += '"';
+        index += 1;
+      } else if (character === '"') quoted = false;
+      else value += character;
+    } else if (character === '"') quoted = true;
+    else if (character === ',') {
+      row.push(value);
+      value = '';
+    } else if (character === '\n') {
+      row.push(value.replace(/\r$/, ''));
+      rows.push(row);
+      row = [];
+      value = '';
+    } else value += character;
+  }
+  if (value || row.length) {
+    row.push(value.replace(/\r$/, ''));
+    rows.push(row);
+  }
+  return rows;
+}
+
+function parseBrazilianCurrency(value: string) {
+  const normalized = value.replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.');
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+async function fetchProductCosts(): Promise<ProductCostsResult> {
+  const response = await fetch(SHEET_URL, { headers: { accept: 'text/csv' } });
+  if (!response.ok) throw new Error(`A planilha de CMV respondeu com HTTP ${response.status}.`);
+  const rows = parseCsv(await response.text());
+  const headers = rows[0]?.map((header) => normalizeProductName(header)) || [];
+  const productIndex = headers.indexOf('PRODUTO');
+  const colorIndex = headers.indexOf('COR');
+  const costIndex = headers.indexOf('CMV');
+  if ([productIndex, colorIndex, costIndex].some((index) => index < 0)) {
+    throw new Error('As colunas Produto, Cor e CMV não foram encontradas na planilha de custos.');
+  }
+
+  const costs = new Map<string, number>();
+  for (const row of rows.slice(1)) {
+    const product = (row[productIndex] || '').trim();
+    const color = (row[colorIndex] || '').trim();
+    const cost = parseBrazilianCurrency(row[costIndex] || '');
+    if (!product || !color || cost == null) continue;
+    costs.set(productCostKey(product, color), cost);
+  }
+  if (!costs.size) throw new Error('Nenhum CMV válido foi encontrado na planilha de custos.');
+  return { costs, updatedAt: new Date().toISOString() };
+}
+
+export async function getProductCosts(): Promise<ProductCostsResult> {
+  if (cache && cache.expiresAt > Date.now()) return { costs: cache.costs, updatedAt: cache.updatedAt };
+  if (!inFlight) {
+    inFlight = fetchProductCosts()
+      .catch(() => ({ costs: new Map(FALLBACK_PRODUCT_COSTS), updatedAt: new Date().toISOString() }))
+      .then((result) => {
+        cache = { ...result, expiresAt: Date.now() + CACHE_MS };
+        return result;
+      })
+      .finally(() => {
+        inFlight = null;
+      });
+  }
+  return inFlight;
 }
