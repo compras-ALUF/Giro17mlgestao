@@ -313,7 +313,7 @@ function InventoryRowsTable({
                       </td>
                       <td className="px-3 py-4 text-right">
                         <p className="font-semibold tabular-nums">
-                          {decimal.format(row.currentStock)}
+                          {row.inventoryTracked ? decimal.format(row.currentStock) : '—'}
                         </p>
                         <p className="mt-1 text-xs text-[#74776f]">
                           peças atuais
@@ -378,17 +378,21 @@ function InventoryRowsTable({
                         </div>
                       </td>
                       <td className="px-3 py-4">
-                        <div className="flex items-center gap-2">
-                          <progress
-                            aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`}
-                            max={100}
-                            value={Math.min(row.turnoverRate, 100)}
-                            className="h-1.5 w-12 accent-[#171817]"
-                          />
-                          <span className="font-semibold tabular-nums">
-                            {decimal.format(row.turnoverRate)}%
-                          </span>
-                        </div>
+                        {row.inventoryTracked ? (
+                          <div className="flex items-center gap-2">
+                            <progress
+                              aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`}
+                              max={100}
+                              value={Math.min(row.turnoverRate, 100)}
+                              className="h-1.5 w-12 accent-[#171817]"
+                            />
+                            <span className="font-semibold tabular-nums">
+                              {decimal.format(row.turnoverRate)}%
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-semibold text-[#74776f]">—</span>
+                        )}
                         <p className="mt-3 text-xs text-[#74776f]">
                           Venda{' '}
                           <span className="font-semibold text-[#171817] tabular-nums">
@@ -454,7 +458,7 @@ function InventoryRowsTable({
                         </span>
                       </td>
                       <td className="px-4 py-4 text-right font-semibold tabular-nums">
-                        {decimal.format(row.currentStock)}
+                        {row.inventoryTracked ? decimal.format(row.currentStock) : '—'}
                       </td>
                       <td className="px-4 py-3">
                         <NativeSelect
@@ -498,17 +502,19 @@ function InventoryRowsTable({
                         />
                       </td>
                       <td className="px-4 py-4 text-right">
-                        <div className="ml-auto flex w-28 items-center justify-end gap-2">
-                          <progress
-                            aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`}
-                            max={100}
-                            value={Math.min(row.turnoverRate, 100)}
-                            className="h-1.5 w-14 accent-[#171817]"
-                          />
-                          <span className="w-12 text-right font-semibold tabular-nums">
-                            {decimal.format(row.turnoverRate)}%
-                          </span>
-                        </div>
+                        {row.inventoryTracked ? (
+                          <div className="ml-auto flex w-28 items-center justify-end gap-2">
+                            <progress
+                              aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`}
+                              max={100}
+                              value={Math.min(row.turnoverRate, 100)}
+                              className="h-1.5 w-14 accent-[#171817]"
+                            />
+                            <span className="w-12 text-right font-semibold tabular-nums">
+                              {decimal.format(row.turnoverRate)}%
+                            </span>
+                          </div>
+                        ) : '—'}
                       </td>
                       <td className="px-4 py-4 text-right font-semibold tabular-nums">
                         {salesInPeriod == null
@@ -535,7 +541,7 @@ function InventoryRowsTable({
                             Recebida
                           </p>
                           <p className="mt-1 font-semibold">
-                            {decimal.format(row.sent)}
+                            {row.inventoryTracked ? decimal.format(row.sent) : '—'}
                           </p>
                         </div>
                         <div>
@@ -551,23 +557,27 @@ function InventoryRowsTable({
                             Atual
                           </p>
                           <p className="mt-1 font-semibold">
-                            {decimal.format(row.currentStock)}
+                            {row.inventoryTracked ? decimal.format(row.currentStock) : '—'}
                           </p>
                         </div>
                       </div>
                     </td>
                     <td className="px-4 py-4">
-                      <div className="flex items-center gap-2">
-                        <progress
-                          aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`}
-                          max={100}
-                          value={Math.min(row.turnoverRate, 100)}
-                          className="h-1.5 w-12 accent-[#171817]"
-                        />
-                        <span className="font-semibold tabular-nums">
-                          {decimal.format(row.turnoverRate)}%
-                        </span>
-                      </div>
+                      {row.inventoryTracked ? (
+                        <div className="flex items-center gap-2">
+                          <progress
+                            aria-label={`Taxa de giro de ${row.product}, cor ${row.color}, na loja ${row.storeLabel}`}
+                            max={100}
+                            value={Math.min(row.turnoverRate, 100)}
+                            className="h-1.5 w-12 accent-[#171817]"
+                          />
+                          <span className="font-semibold tabular-nums">
+                            {decimal.format(row.turnoverRate)}%
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="font-semibold text-[#74776f]">—</span>
+                      )}
                       <p className="mt-2 text-xs text-[#74776f]">
                         {row.averageDays == null
                           ? '—'
@@ -848,6 +858,17 @@ export function InventoryTurnover({
         ) || 0)
       );
     }, 0);
+    const inventorySold = visibleRows.reduce((sum, row) => {
+      if (!row.inventoryTracked) return sum;
+      if (!commercialMode) return sum + row.sold;
+      return (
+        sum +
+        (salesDuringAction(
+          row,
+          commercialActions[`${row.store}|${row.product}|${row.color}`],
+        ) || 0)
+      );
+    }, 0);
     const weightedDays = visibleRows.reduce((sum, row) => {
       if (!commercialMode) return sum + (row.averageDays || 0) * row.sold;
       return (
@@ -869,12 +890,12 @@ export function InventoryTurnover({
       ? null
       : visibleRows.reduce((sum, row) => sum + (row.cmv || 0), 0);
     const grossProfit = cmv == null ? null : netRevenue - cmv;
-    const averageDays = sold ? weightedDays / sold : null;
+    const averageDays = inventorySold ? weightedDays / inventorySold : null;
     return {
       sent,
       sold,
       currentStock: visibleRows.reduce((sum, row) => sum + row.currentStock, 0),
-      turnoverRate: sent ? (sold / sent) * 100 : 0,
+      turnoverRate: sent ? (inventorySold / sent) * 100 : 0,
       averageDays,
       netRevenue,
       cmv,
@@ -905,6 +926,7 @@ export function InventoryTurnover({
     [visibleRows],
   );
   const searchActive = Boolean(search.trim());
+  const salesOnlyStore = store === 'escritorio';
   const periodActive = commercialMode && activeCommercialPeriod !== 'all';
   const financialsPending =
     !commercialMode && Boolean(data?.pendingSyncs?.length);
@@ -920,9 +942,9 @@ export function InventoryTurnover({
             <span className="text-[#81847c]"> peça por peça.</span>
           </h1>
           <p className="mt-4 max-w-2xl text-sm leading-6 text-[#666a62]">
-            Cruza automaticamente as transferências da planilha com pedidos
-            aprovados e faturados no Tiny. A primeira sincronização pode levar
-            alguns minutos.
+            Cruza as transferências da planilha com o Tiny para Jardins e JK.
+            No Escritório, considera somente as vendas DizyCommerce aprovadas e
+            faturadas. A primeira sincronização pode levar alguns minutos.
           </p>
         </div>
         <div
@@ -1027,13 +1049,15 @@ export function InventoryTurnover({
       >
         <SummaryCard
           label="Peças enviadas"
-          value={integer.format(summary?.sent || 0)}
+          value={salesOnlyStore ? '—' : integer.format(summary?.sent || 0)}
           detail={
-            periodActive
+            salesOnlyStore
+              ? 'Não calculado para o Escritório'
+              : periodActive
               ? 'Produtos com ações neste período'
               : searchActive
                 ? 'Transferências dos produtos encontrados'
-                : 'Transferências para Jardins, Escritório e JK'
+                : 'Transferências para Jardins e JK'
           }
           icon={PackageCheck}
           tone="dark"
@@ -1049,7 +1073,9 @@ export function InventoryTurnover({
                 : 'Vendas ocorridas durante as ações realizadas'
               : searchActive
                 ? 'Vendas dos produtos encontrados'
-                : 'Peças enviadas que já foram vendidas'
+                : salesOnlyStore
+                  ? 'Vendas DizyCommerce aprovadas e faturadas'
+                  : 'Peças enviadas que já foram vendidas'
           }
           icon={TrendingUp}
           tone="lime"
@@ -1057,9 +1083,11 @@ export function InventoryTurnover({
         />
         <SummaryCard
           label="Estoque atual"
-          value={integer.format(summary?.currentStock || 0)}
+          value={salesOnlyStore ? '—' : integer.format(summary?.currentStock || 0)}
           detail={
-            periodActive
+            salesOnlyStore
+              ? 'Não calculado a partir de propostas comerciais'
+              : periodActive
               ? 'Estoque atual dos produtos do período'
               : searchActive
                 ? 'Estoque dos produtos encontrados'
@@ -1070,9 +1098,11 @@ export function InventoryTurnover({
         />
         <SummaryCard
           label="Taxa de giro"
-          value={`${decimal.format(summary?.turnoverRate || 0)}%`}
+          value={salesOnlyStore ? '—' : `${decimal.format(summary?.turnoverRate || 0)}%`}
           detail={
-            periodActive
+            salesOnlyStore
+              ? 'Sem estoque-base para calcular o giro'
+              : periodActive
               ? 'Vendas do período sobre o enviado'
               : searchActive
                 ? 'Giro calculado sobre a busca'
@@ -1084,12 +1114,14 @@ export function InventoryTurnover({
         <SummaryCard
           label="Tempo médio"
           value={
-            summary?.averageDays == null
+            salesOnlyStore || summary?.averageDays == null
               ? '—'
               : `${decimal.format(summary.averageDays)} dias`
           }
           detail={
-            periodActive
+            salesOnlyStore
+              ? 'Sem data de envio para calcular o prazo'
+              : periodActive
               ? 'Tempo médio das vendas do período'
               : searchActive
                 ? 'Tempo médio dos produtos encontrados'

@@ -65,11 +65,9 @@ async function fetchShipments() {
     const client = normalizeProductName(row[clientIndex] || '');
     const store = client.includes('JARDINS')
       ? 'jardins'
-      : client.includes('ESCRITORIO')
-        ? 'escritorio'
-        : /(?:^| )JK(?: |$)/.test(client)
-          ? 'jk'
-          : null;
+      : /(?:^| )JK(?: |$)/.test(client)
+        ? 'jk'
+        : null;
     const product = (row[productIndex] || '').replace(/\s+/g, ' ').trim();
     const date = parseDate(row[dateIndex] || '');
     const quantity = Number(String(row[quantityIndex] || '').replace(',', '.')) || 0;

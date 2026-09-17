@@ -6,6 +6,7 @@ export type TurnoverRow = {
   color: string;
   store: Exclude<TurnoverStoreId, 'all'>;
   storeLabel: string;
+  inventoryTracked: boolean;
   sent: number;
   sold: number;
   currentStock: number;
