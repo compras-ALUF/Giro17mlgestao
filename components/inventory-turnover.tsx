@@ -102,19 +102,16 @@ function formatDateKey(value: string) {
   return `${day}/${month}/${year}`;
 }
 
-function groupRowsByProduct(rows: TurnoverRow[]) {
+function groupRowsByProductAndColor(rows: TurnoverRow[]) {
   const groups = new Map<string, TurnoverRow[]>();
   for (const row of rows) {
-    const key = row.baseProduct.trim().toLocaleUpperCase('pt-BR');
+    const key = `${row.baseProduct.trim().toLocaleUpperCase('pt-BR')}|${row.color.trim().toLocaleUpperCase('pt-BR')}`;
     groups.set(key, [...(groups.get(key) || []), row]);
   }
 
   return [...groups.values()]
     .map((group) => {
       const first = group[0];
-      const colors = [...new Set(group.map((row) => row.color))].sort((a, b) =>
-        a.localeCompare(b, 'pt-BR'),
-      );
       const inventoryRows = group.filter((row) => row.inventoryTracked);
       const sent = group.reduce((sum, row) => sum + row.sent, 0);
       const sold = group.reduce((sum, row) => sum + row.sold, 0);
@@ -159,7 +156,7 @@ function groupRowsByProduct(rows: TurnoverRow[]) {
         ...first,
         product: first.baseProduct,
         baseProduct: first.baseProduct,
-        color: colors.join(', '),
+        color: first.color,
         storeLabel: 'Lojas unificadas',
         inventoryTracked: inventoryRows.length > 0,
         sent,
@@ -1023,7 +1020,7 @@ export function InventoryTurnover({
     visibleRows,
   ]);
   const tableRows = useMemo(
-    () => (commercialMode ? visibleRows : groupRowsByProduct(visibleRows)),
+    () => (commercialMode ? visibleRows : groupRowsByProductAndColor(visibleRows)),
     [commercialMode, visibleRows],
   );
   const rowsWithTurnover = useMemo(
@@ -1352,7 +1349,7 @@ export function InventoryTurnover({
         <InventoryRowsTable
           id="turnover-table-title"
           title="Lista de envios e giro"
-          subtitle={`${tableRows.length} produtos agrupados, com cores listadas e lojas unificadas`}
+          subtitle={`${tableRows.length} combinações de produto e cor, com lojas unificadas`}
           emptyMessage="Nenhum produto encontrado."
           rows={tableRows}
           loading={loading && !data}
