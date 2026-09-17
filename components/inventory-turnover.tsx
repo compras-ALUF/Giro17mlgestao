@@ -943,8 +943,9 @@ export function InventoryTurnover({
                 setStore(event.target.value as TurnoverStoreId)
               }
             >
-              <NativeSelectOption value="all">Jardins + JK</NativeSelectOption>
+              <NativeSelectOption value="all">Todas as lojas</NativeSelectOption>
               <NativeSelectOption value="jardins">Jardins</NativeSelectOption>
+              <NativeSelectOption value="escritorio">Escritório</NativeSelectOption>
               <NativeSelectOption value="jk">JK</NativeSelectOption>
             </NativeSelect>
           </label>
@@ -1032,7 +1033,7 @@ export function InventoryTurnover({
               ? 'Produtos com ações neste período'
               : searchActive
                 ? 'Transferências dos produtos encontrados'
-                : 'Transferências para Jardins e JK'
+                : 'Transferências para Jardins, Escritório e JK'
           }
           icon={PackageCheck}
           tone="dark"

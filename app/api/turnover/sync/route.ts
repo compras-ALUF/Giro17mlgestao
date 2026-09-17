@@ -5,12 +5,12 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   const payload = await request.json() as { store?: TurnoverStoreId; month?: string; force?: boolean };
-  if (!payload || !['jardins', 'jk'].includes(payload.store || '') || !/^\d{4}-(0[1-9]|1[0-2])$/.test(payload.month || '')) {
+  if (!payload || !['jardins', 'escritorio', 'jk'].includes(payload.store || '') || !/^\d{4}-(0[1-9]|1[0-2])$/.test(payload.month || '')) {
     return Response.json({ error: 'Loja ou mês inválido.' }, { status: 400 });
   }
   try {
     const result = await syncTurnoverSlice(
-      payload.store as 'jardins' | 'jk',
+      payload.store as 'jardins' | 'escritorio' | 'jk',
       payload.month as string,
       Boolean(payload.force),
     );

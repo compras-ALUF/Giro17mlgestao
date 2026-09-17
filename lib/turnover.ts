@@ -6,7 +6,7 @@ import { getProductCosts, resolveProductCost } from './product-costs';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const DAY_MS = 86_400_000;
-const STORE_LABELS = { jardins: 'Jardins', jk: 'JK' } as const;
+const STORE_LABELS = { jardins: 'Jardins', escritorio: 'Escritório', jk: 'JK' } as const;
 
 function summarizeRows(rows: TurnoverRow[]) {
   const sent = rows.reduce((sum, row) => sum + row.sent, 0);
@@ -127,7 +127,9 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   }
   const earliest = new Date(Math.min(...shipments.map((item) => item.date.getTime())));
   const months = monthsBetween(earliest, new Date());
-  const stores = (['jardins', 'jk'] as const).filter((store) => storeFilter === 'all' || store === storeFilter);
+  const stores = (['jardins', 'escritorio', 'jk'] as const).filter(
+    (store) => storeFilter === 'all' || store === storeFilter,
+  );
   const slices = await Promise.all(stores.flatMap((store) => months.map(async (month) => ({
     store,
     month,

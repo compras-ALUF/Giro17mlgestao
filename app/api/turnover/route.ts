@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   const requestedStore = new URL(request.url).searchParams.get('store') || 'all';
-  const store: TurnoverStoreId = ['all', 'jardins', 'jk'].includes(requestedStore)
+  const store: TurnoverStoreId = ['all', 'jardins', 'escritorio', 'jk'].includes(requestedStore)
     ? requestedStore as TurnoverStoreId
     : 'all';
   try {

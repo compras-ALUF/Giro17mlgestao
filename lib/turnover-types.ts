@@ -1,4 +1,4 @@
-export type TurnoverStoreId = 'all' | 'jardins' | 'jk';
+export type TurnoverStoreId = 'all' | 'jardins' | 'escritorio' | 'jk';
 
 export type TurnoverRow = {
   product: string;
