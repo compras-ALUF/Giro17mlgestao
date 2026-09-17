@@ -54,6 +54,22 @@ type CommercialAction = {
   endedAt: string;
 };
 
+type TurnoverColumnFilters = {
+  product: string;
+  color: string;
+  entry: string;
+  stock: string;
+  turnover: string;
+};
+
+const EMPTY_TURNOVER_FILTERS: TurnoverColumnFilters = {
+  product: '',
+  color: '',
+  entry: '',
+  stock: '',
+  turnover: '',
+};
+
 function localDateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
@@ -253,6 +269,10 @@ function InventoryRowsTable({
   commercialActions,
   updateCommercialAction,
   updateCommercialEndDate,
+  columnFilters,
+  colorOptions = [],
+  updateColumnFilter,
+  clearColumnFilters,
 }: {
   id: string;
   title: string;
@@ -266,6 +286,10 @@ function InventoryRowsTable({
   commercialActions: Record<string, CommercialAction>;
   updateCommercialAction: (key: string, action: string) => void;
   updateCommercialEndDate: (key: string, endedAt: string) => void;
+  columnFilters?: TurnoverColumnFilters;
+  colorOptions?: string[];
+  updateColumnFilter?: (key: keyof TurnoverColumnFilters, value: string) => void;
+  clearColumnFilters?: () => void;
 }) {
   return (
     <section
@@ -328,16 +352,96 @@ function InventoryRowsTable({
                 </tr>
               )
             ) : (
-              <tr>
-                <th className="px-6 py-4 font-semibold">Produto</th>
-                <th className="px-4 py-4 font-semibold">Cor</th>
-                <th className="px-4 py-4 text-center font-semibold">Entrada</th>
-                <th className="px-4 py-4 font-semibold">Estoque</th>
-                <th className="px-4 py-4 font-semibold">Giro</th>
-                <th className="px-6 py-4 font-semibold">
-                  Resultado financeiro
-                </th>
-              </tr>
+              <>
+                <tr>
+                  <th className="px-6 pb-2 pt-4 font-semibold">Produto</th>
+                  <th className="px-4 pb-2 pt-4 font-semibold">Cor</th>
+                  <th className="px-4 pb-2 pt-4 text-center font-semibold">Entrada</th>
+                  <th className="px-4 pb-2 pt-4 font-semibold">Estoque</th>
+                  <th className="px-4 pb-2 pt-4 font-semibold">Giro</th>
+                  <th className="px-6 pb-2 pt-4 font-semibold">
+                    Resultado financeiro
+                  </th>
+                </tr>
+                <tr className="border-t border-[#e5e6df] normal-case tracking-normal">
+                  <th className="px-6 pb-4 pt-2">
+                    <Input
+                      aria-label="Filtrar por produto"
+                      className="h-8 bg-white text-xs"
+                      placeholder="Buscar produto"
+                      value={columnFilters?.product || ''}
+                      onChange={(event) => updateColumnFilter?.('product', event.target.value)}
+                    />
+                  </th>
+                  <th className="px-4 pb-4 pt-2">
+                    <NativeSelect
+                      aria-label="Filtrar por cor"
+                      className="h-8 w-full bg-white text-xs"
+                      value={columnFilters?.color || ''}
+                      onChange={(event) => updateColumnFilter?.('color', event.target.value)}
+                    >
+                      <NativeSelectOption value="">Todas as cores</NativeSelectOption>
+                      {colorOptions.map((color) => (
+                        <NativeSelectOption key={color} value={color}>
+                          {color}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </th>
+                  <th className="px-4 pb-4 pt-2">
+                    <NativeSelect
+                      aria-label="Filtrar por entrada"
+                      className="h-8 w-full bg-white text-xs"
+                      value={columnFilters?.entry || ''}
+                      onChange={(event) => updateColumnFilter?.('entry', event.target.value)}
+                    >
+                      <NativeSelectOption value="">Todas</NativeSelectOption>
+                      {[1, 2, 3, 4, 5].map((entry) => (
+                        <NativeSelectOption key={entry} value={String(entry)}>
+                          Entrada {entry}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </th>
+                  <th className="px-4 pb-4 pt-2">
+                    <NativeSelect
+                      aria-label="Filtrar por estoque"
+                      className="h-8 w-full bg-white text-xs"
+                      value={columnFilters?.stock || ''}
+                      onChange={(event) => updateColumnFilter?.('stock', event.target.value)}
+                    >
+                      <NativeSelectOption value="">Todo estoque</NativeSelectOption>
+                      <NativeSelectOption value="with">Com estoque</NativeSelectOption>
+                      <NativeSelectOption value="without">Sem estoque</NativeSelectOption>
+                    </NativeSelect>
+                  </th>
+                  <th className="px-4 pb-4 pt-2">
+                    <NativeSelect
+                      aria-label="Filtrar por giro"
+                      className="h-8 w-full bg-white text-xs"
+                      value={columnFilters?.turnover || ''}
+                      onChange={(event) => updateColumnFilter?.('turnover', event.target.value)}
+                    >
+                      <NativeSelectOption value="">Todo giro</NativeSelectOption>
+                      <NativeSelectOption value="none">Sem giro</NativeSelectOption>
+                      <NativeSelectOption value="up25">Até 25%</NativeSelectOption>
+                      <NativeSelectOption value="25to50">De 25% a 50%</NativeSelectOption>
+                      <NativeSelectOption value="50to75">De 50% a 75%</NativeSelectOption>
+                      <NativeSelectOption value="75to100">De 75% a 100%</NativeSelectOption>
+                      <NativeSelectOption value="100plus">100% ou mais</NativeSelectOption>
+                    </NativeSelect>
+                  </th>
+                  <th className="px-6 pb-4 pt-2 text-right">
+                    <button
+                      type="button"
+                      className="h-8 rounded-lg border border-[#d7d8d1] bg-white px-3 text-xs font-semibold text-[#555851] hover:bg-[#f0f1eb]"
+                      onClick={clearColumnFilters}
+                    >
+                      Limpar filtros
+                    </button>
+                  </th>
+                </tr>
+              </>
             )}
           </thead>
           <tbody className="divide-y divide-[#ecece6]">
@@ -781,6 +885,9 @@ export function InventoryTurnover({
     Record<string, CommercialAction>
   >({});
   const [commercialPeriod, setCommercialPeriod] = useState('all');
+  const [columnFilters, setColumnFilters] = useState<TurnoverColumnFilters>(
+    EMPTY_TURNOVER_FILTERS,
+  );
   const commercialMode = mode === 'commercial';
 
   const load = useCallback(
@@ -950,10 +1057,61 @@ export function InventoryTurnover({
     );
   }, [activeCommercialPeriod, commercialActions, commercialMode, filteredRows]);
 
+  const tableRows = useMemo(
+    () => (commercialMode ? visibleRows : groupRowsByProductAndColor(visibleRows)),
+    [commercialMode, visibleRows],
+  );
+  const turnoverColorOptions = useMemo(
+    () =>
+      [...new Set(tableRows.map((row) => row.color))].sort((a, b) =>
+        a.localeCompare(b, 'pt-BR'),
+      ),
+    [tableRows],
+  );
+  const filteredTurnoverRows = useMemo(() => {
+    if (commercialMode) return tableRows;
+    const productQuery = columnFilters.product.trim().toLocaleLowerCase('pt-BR');
+    return tableRows.filter((row) => {
+      const entry = getProductEntry(row.product, row.color);
+      const matchesProduct =
+        !productQuery ||
+        row.product.toLocaleLowerCase('pt-BR').includes(productQuery);
+      const matchesColor = !columnFilters.color || row.color === columnFilters.color;
+      const matchesEntry =
+        !columnFilters.entry || String(entry ?? '') === columnFilters.entry;
+      const matchesStock =
+        !columnFilters.stock ||
+        (columnFilters.stock === 'with'
+          ? row.currentStock > 0
+          : row.currentStock <= 0);
+      const matchesTurnover =
+        !columnFilters.turnover ||
+        (columnFilters.turnover === 'none'
+          ? row.turnoverRate <= 0
+          : columnFilters.turnover === 'up25'
+            ? row.turnoverRate > 0 && row.turnoverRate <= 25
+            : columnFilters.turnover === '25to50'
+              ? row.turnoverRate > 25 && row.turnoverRate <= 50
+              : columnFilters.turnover === '50to75'
+                ? row.turnoverRate > 50 && row.turnoverRate <= 75
+                : columnFilters.turnover === '75to100'
+                  ? row.turnoverRate > 75 && row.turnoverRate < 100
+                  : row.turnoverRate >= 100);
+      return (
+        matchesProduct &&
+        matchesColor &&
+        matchesEntry &&
+        matchesStock &&
+        matchesTurnover
+      );
+    });
+  }, [columnFilters, commercialMode, tableRows]);
+  const summaryRows = commercialMode ? visibleRows : filteredTurnoverRows;
+
   const summary = useMemo(() => {
     if (!data) return undefined;
-    const sent = visibleRows.reduce((sum, row) => sum + row.sent, 0);
-    const sold = visibleRows.reduce((sum, row) => {
+    const sent = summaryRows.reduce((sum, row) => sum + row.sent, 0);
+    const sold = summaryRows.reduce((sum, row) => {
       if (!commercialMode) return sum + row.sold;
       return (
         sum +
@@ -963,7 +1121,7 @@ export function InventoryTurnover({
         ) || 0)
       );
     }, 0);
-    const inventorySold = visibleRows.reduce((sum, row) => {
+    const inventorySold = summaryRows.reduce((sum, row) => {
       if (!row.inventoryTracked) return sum;
       if (!commercialMode) return sum + row.sold;
       return (
@@ -974,7 +1132,7 @@ export function InventoryTurnover({
         ) || 0)
       );
     }, 0);
-    const weightedDays = visibleRows.reduce((sum, row) => {
+    const weightedDays = summaryRows.reduce((sum, row) => {
       if (!commercialMode) return sum + (row.averageDays || 0) * row.sold;
       return (
         sum +
@@ -984,14 +1142,14 @@ export function InventoryTurnover({
         )
       );
     }, 0);
-    const netRevenue = visibleRows.reduce(
+    const netRevenue = summaryRows.reduce(
       (sum, row) => sum + row.netRevenue,
       0,
     );
-    const missingCostRows = visibleRows.filter(
+    const missingCostRows = summaryRows.filter(
       (row) => row.sold > 0 && row.missingCost,
     ).length;
-    const costedRows = visibleRows.filter((row) => !row.missingCost);
+    const costedRows = summaryRows.filter((row) => !row.missingCost);
     const costedRevenue = costedRows.reduce(
       (sum, row) => sum + row.netRevenue,
       0,
@@ -1002,7 +1160,7 @@ export function InventoryTurnover({
     return {
       sent,
       sold,
-      currentStock: visibleRows.reduce((sum, row) => sum + row.currentStock, 0),
+      currentStock: summaryRows.reduce((sum, row) => sum + row.currentStock, 0),
       turnoverRate: sent ? (inventorySold / sent) * 100 : 0,
       averageDays,
       netRevenue,
@@ -1023,21 +1181,18 @@ export function InventoryTurnover({
     commercialActions,
     commercialMode,
     data,
-    visibleRows,
+    summaryRows,
   ]);
-  const tableRows = useMemo(
-    () => (commercialMode ? visibleRows : groupRowsByProductAndColor(visibleRows)),
-    [commercialMode, visibleRows],
-  );
   const rowsWithTurnover = useMemo(
-    () => tableRows.filter((row) => row.sold > 0),
-    [tableRows],
+    () => filteredTurnoverRows.filter((row) => row.sold > 0),
+    [filteredTurnoverRows],
   );
   const rowsWithoutTurnover = useMemo(
-    () => tableRows.filter((row) => row.sold <= 0),
-    [tableRows],
+    () => filteredTurnoverRows.filter((row) => row.sold <= 0),
+    [filteredTurnoverRows],
   );
-  const searchActive = Boolean(search.trim());
+  const columnFiltersActive = Object.values(columnFilters).some(Boolean);
+  const searchActive = Boolean(search.trim()) || columnFiltersActive;
   const salesOnlyStore = store === 'escritorio';
   const periodActive = commercialMode && activeCommercialPeriod !== 'all';
   const financialsPending =
@@ -1355,15 +1510,21 @@ export function InventoryTurnover({
         <InventoryRowsTable
           id="turnover-table-title"
           title="Lista de envios e giro"
-          subtitle={`${tableRows.length} combinações de produto e cor, com lojas unificadas`}
+          subtitle={`${filteredTurnoverRows.length}${columnFiltersActive ? ` de ${tableRows.length}` : ''} combinações de produto e cor, com lojas unificadas`}
           emptyMessage="Nenhum produto encontrado."
-          rows={tableRows}
+          rows={filteredTurnoverRows}
           loading={loading && !data}
           commercialMode={false}
           financialsPending={financialsPending}
           commercialActions={commercialActions}
           updateCommercialAction={updateCommercialAction}
           updateCommercialEndDate={updateCommercialEndDate}
+          columnFilters={columnFilters}
+          colorOptions={turnoverColorOptions}
+          updateColumnFilter={(key, value) =>
+            setColumnFilters((current) => ({ ...current, [key]: value }))
+          }
+          clearColumnFilters={() => setColumnFilters(EMPTY_TURNOVER_FILTERS)}
         />
       )}
       <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row">
