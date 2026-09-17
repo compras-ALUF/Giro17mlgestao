@@ -238,6 +238,15 @@ export function productCostKey(product: string, color: string) {
   return `${normalizeProductName(product)}|${normalizeProductName(color)}`;
 }
 
+export function resolveProductCost(costs: Map<string, number>, product: string, color: string) {
+  const exactCost = costs.get(productCostKey(product, color));
+  if (exactCost != null) return exactCost;
+
+  const productPrefix = `${normalizeProductName(product)}|`;
+  const productCosts = [...costs.entries()].filter(([key]) => key.startsWith(productPrefix));
+  return productCosts.length === 1 ? productCosts[0][1] : undefined;
+}
+
 const FALLBACK_PRODUCT_COSTS = new Map(
   PRODUCT_COST_ENTRIES.map(([product, color, cost]) => [productCostKey(product, color), cost]),
 );
