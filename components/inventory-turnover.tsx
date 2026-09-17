@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getProductSalePrice } from '@/lib/product-sale-prices';
+import { getProductEntry } from '@/lib/product-entries';
 import type {
   TurnoverResponse,
   TurnoverRow,
@@ -289,7 +290,7 @@ function InventoryRowsTable({
               ? `${title}: performance comercial por cor e loja`
               : 'Giro e rentabilidade por produto, cor e loja'
           }
-          className={`w-full text-left text-sm ${commercialMode ? (showCommercialCmv ? 'min-w-[880px]' : 'min-w-[1240px]') : 'min-w-[920px]'}`}
+          className={`w-full text-left text-sm ${commercialMode ? (showCommercialCmv ? 'min-w-[880px]' : 'min-w-[1240px]') : 'min-w-[1020px]'}`}
         >
           <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]">
             {commercialMode ? (
@@ -330,6 +331,7 @@ function InventoryRowsTable({
               <tr>
                 <th className="px-6 py-4 font-semibold">Produto</th>
                 <th className="px-4 py-4 font-semibold">Cor</th>
+                <th className="px-4 py-4 text-center font-semibold">Entrada</th>
                 <th className="px-4 py-4 font-semibold">Estoque</th>
                 <th className="px-4 py-4 font-semibold">Giro</th>
                 <th className="px-6 py-4 font-semibold">
@@ -343,7 +345,7 @@ function InventoryRowsTable({
               Array.from({ length: 5 }).map((_, index) => (
                 <tr key={index}>
                   {Array.from({
-                    length: commercialMode ? (showCommercialCmv ? 5 : 9) : 5,
+                    length: commercialMode ? (showCommercialCmv ? 5 : 9) : 6,
                   }).map((__, cell) => (
                     <td key={cell} className="px-4 py-4">
                       <Skeleton className="h-5 w-full" />
@@ -362,6 +364,7 @@ function InventoryRowsTable({
                     ? commercialCmv
                     : row.inventoryCost;
                 const salePrice = getProductSalePrice(row.product);
+                const productEntry = getProductEntry(row.product, row.color);
                 const projectedRevenue =
                   row.currentStock > 0 && salePrice != null
                     ? salePrice * row.currentStock
@@ -632,6 +635,9 @@ function InventoryRowsTable({
                     </td>
                     <td className="max-w-64 px-4 py-4 text-xs leading-5 text-[#666a62]">
                       {row.color}
+                    </td>
+                    <td className="px-4 py-4 text-center font-semibold tabular-nums">
+                      {productEntry ?? '—'}
                     </td>
                     <td className="px-4 py-4">
                       <div className="grid grid-cols-3 gap-3 text-right tabular-nums">
