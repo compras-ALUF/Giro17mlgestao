@@ -1,10 +1,10 @@
-import { getTinyV3JardinsConnectionStatus } from '@/lib/tiny-v3';
+import { getTinyV3ConnectionStatus } from '@/lib/tiny-v3';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    return Response.json(await getTinyV3JardinsConnectionStatus(), {
+    return Response.json(await getTinyV3ConnectionStatus('jardins'), {
       headers: { 'cache-control': 'private, no-store' },
     });
   } catch (error) {

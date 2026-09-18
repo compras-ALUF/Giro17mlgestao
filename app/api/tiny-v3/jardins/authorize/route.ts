@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const authorization = createTinyV3Authorization();
+    const authorization = createTinyV3Authorization('jardins');
     return new Response(null, {
       status: 302,
       headers: { location: authorization.url, 'set-cookie': authorization.cookie },

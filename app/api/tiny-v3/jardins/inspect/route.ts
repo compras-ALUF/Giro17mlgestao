@@ -9,7 +9,7 @@ type ProductList = {
 export async function GET(request: Request) {
   const name = new URL(request.url).searchParams.get('name')?.trim() || 'BOMBER MAZZA';
   try {
-    const products = await tinyV3Request<ProductList>('/produtos', new URLSearchParams({
+    const products = await tinyV3Request<ProductList>('jardins', '/produtos', new URLSearchParams({
       nome: name,
       situacao: 'A',
       limit: '20',
@@ -19,9 +19,9 @@ export async function GET(request: Request) {
     if (!candidate?.id) return Response.json({ products, candidate: null });
     const common = { dataInicio: '2024-01-01', dataFim: new Date().toISOString().slice(0, 10), limit: '100', offset: '0' };
     const [entries, exits, stock] = await Promise.all([
-      tinyV3Request<unknown>(`/estoque/${candidate.id}/logs-movimentacao`, new URLSearchParams({ ...common, tipo: 'E' })),
-      tinyV3Request<unknown>(`/estoque/${candidate.id}/logs-movimentacao`, new URLSearchParams({ ...common, tipo: 'S' })),
-      tinyV3Request<unknown>(`/estoque/${candidate.id}`),
+      tinyV3Request<unknown>('jardins', `/estoque/${candidate.id}/logs-movimentacao`, new URLSearchParams({ ...common, tipo: 'E' })),
+      tinyV3Request<unknown>('jardins', `/estoque/${candidate.id}/logs-movimentacao`, new URLSearchParams({ ...common, tipo: 'S' })),
+      tinyV3Request<unknown>('jardins', `/estoque/${candidate.id}`),
     ]);
     return Response.json({ products, candidate, entries, exits, stock }, {
       headers: { 'cache-control': 'private, no-store' },
