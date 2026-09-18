@@ -177,9 +177,19 @@ export async function tinyV3Request<T>(store: TinyV3Store, path: string, search?
   };
   let response = await execute(false);
   if (response.status === 401) response = await execute(true);
-  const payload = await response.json().catch(() => null) as T | { mensagem?: string } | null;
+  const payload = await response.json().catch(() => null) as T | {
+    mensagem?: string;
+    message?: string;
+    erro?: string;
+    error?: string;
+    detail?: string;
+    detalhes?: string;
+  } | null;
   if (!response.ok) {
-    const message = payload && typeof payload === 'object' && 'mensagem' in payload ? payload.mensagem : null;
+    const problem = payload && typeof payload === 'object' ? payload : null;
+    const message = problem && ('mensagem' in problem || 'message' in problem || 'erro' in problem || 'error' in problem || 'detail' in problem || 'detalhes' in problem)
+      ? problem.mensagem || problem.message || problem.erro || problem.error || problem.detail || problem.detalhes
+      : null;
     throw new Error(message || `A API V3 do Tiny respondeu com HTTP ${response.status}.`);
   }
   return payload as T;
