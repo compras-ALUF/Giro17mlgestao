@@ -79,7 +79,7 @@ function randomState() {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export function createTinyV3Authorization(store: TinyV3Store) {
+export function createTinyV3Authorization(store: TinyV3Store, forceConsent = false) {
   const { clientId, redirectUri } = requireConfiguration(store);
   const state = randomState();
   const url = new URL(AUTH_URL);
@@ -88,6 +88,7 @@ export function createTinyV3Authorization(store: TinyV3Store) {
   url.searchParams.set('scope', 'openid');
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('state', state);
+  if (forceConsent) url.searchParams.set('prompt', 'consent');
   const cookie = `${stateCookie(store)}=${state}; Path=/api/tiny-v3; HttpOnly; Secure; SameSite=Lax; Max-Age=600`;
   return { url: url.toString(), cookie };
 }
