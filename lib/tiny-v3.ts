@@ -88,7 +88,7 @@ export function createTinyV3Authorization(store: TinyV3Store, forceConsent = fal
   url.searchParams.set('scope', 'openid');
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('state', state);
-  if (forceConsent) url.searchParams.set('prompt', 'consent');
+  if (forceConsent) url.searchParams.set('prompt', 'login consent');
   const cookie = `${stateCookie(store)}=${state}; Path=/api/tiny-v3; HttpOnly; Secure; SameSite=Lax; Max-Age=600`;
   return { url: url.toString(), cookie };
 }
