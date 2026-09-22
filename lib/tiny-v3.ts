@@ -183,21 +183,28 @@ export async function tinyV3Request<T>(store: TinyV3Store, path: string, search?
     await new Promise((resolve) => setTimeout(resolve, Math.min(retryAfterSeconds, 10) * 1000));
     response = await execute(false);
   }
-  const payload = await response.json().catch(() => null) as T | {
+  const responseText = await response.text();
+  let payload: T | {
     mensagem?: string;
     message?: string;
     erro?: string;
     error?: string;
     detail?: string;
     detalhes?: string;
-  } | null;
+  } | null = null;
+  try { payload = JSON.parse(responseText) as T; } catch { /* Some gateway errors are plain text or HTML. */ }
   if (!response.ok) {
     const problem = payload && typeof payload === 'object' ? payload : null;
     const message = problem && ('mensagem' in problem || 'message' in problem || 'erro' in problem || 'error' in problem || 'detail' in problem || 'detalhes' in problem)
       ? problem.mensagem || problem.message || problem.erro || problem.error || problem.detail || problem.detalhes
       : null;
     const details = response.status === 401
-      ? [response.headers.get('www-authenticate'), problem ? JSON.stringify(problem).slice(0, 500) : null].filter(Boolean).join(' · ')
+      ? [
+          response.url,
+          response.headers.get('content-type'),
+          response.headers.get('www-authenticate'),
+          problem ? JSON.stringify(problem).slice(0, 500) : responseText.slice(0, 500),
+        ].filter(Boolean).join(' · ')
       : '';
     throw new Error(message || `A API V3 do Tiny respondeu com HTTP ${response.status}${details ? `: ${details}` : ''}.`);
   }
