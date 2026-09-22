@@ -3,8 +3,6 @@ import { displayProductName, getSoldItemEventsForPeriod } from './tiny';
 import { collection17ProductIdentity, normalizeProductName } from './collection-17';
 import { readPersistentCache, writePersistentCache } from './persistent-cache';
 import { getProductCosts, resolveProductCost } from './product-costs';
-import { getJardinsV3Inventory } from './tiny-v3-inventory';
-import { getTinyV3ConnectionStatus } from './tiny-v3';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const DAY_MS = 86_400_000;
@@ -120,12 +118,6 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
 }
 
 export async function getTurnover(storeFilter: TurnoverStoreId): Promise<TurnoverResponse> {
-  if (storeFilter === 'jardins' || storeFilter === 'all') {
-    const connection = await getTinyV3ConnectionStatus('jardins');
-    if (!connection.connected || connection.httpStatus !== 200) {
-      throw new Error('Giro de Jardins indisponível: a API Tiny V3 não confirmou HTTP 200 em /depositos. Reautorize Jardins como administrador em /api/tiny-v3/jardins/authorize.');
-    }
-  }
   const [sheet, costResult] = await Promise.all([
     getShipments(),
     getProductCosts().then((result) => ({ ...result, warning: '' })).catch((error) => ({
@@ -137,14 +129,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   if (!sheet.shipments.length) {
     return { summary: { sent: 0, sold: 0, currentStock: 0, turnoverRate: 0, averageDays: null, netRevenue: 0, cmv: 0, grossProfit: 0, grossMargin: null, grossProfitPerDay: null, missingCostRows: 0 }, rows: [], sheetUpdatedAt: sheet.updatedAt, updatedAt: new Date().toISOString() };
   }
-  const jardinsInventory = storeFilter === 'jk' || storeFilter === 'escritorio'
-    ? { shipments: [] as Shipment[], pendingSyncs: [], syncPlan: [], warnings: [] }
-    : await getJardinsV3Inventory(sheet.shipments);
-  const inventoryShipments = [
-    ...sheet.shipments.filter((item) => item.store === 'jk'),
-    ...jardinsInventory.shipments,
-  ];
-  const shipments = inventoryShipments.filter((item) => storeFilter === 'all' || item.store === storeFilter);
+  const shipments = sheet.shipments.filter((item) => storeFilter === 'all' || item.store === storeFilter);
   const earliest = new Date(Math.min(...sheet.shipments.map((item) => item.date.getTime())));
   const months = monthsBetween(earliest, new Date());
   const stores = (['jardins', 'escritorio', 'jk'] as const).filter(
@@ -165,7 +150,6 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   })));
   const warnings = [
     ...slices.flatMap((slice) => slice.cached?.warnings || []),
-    ...jardinsInventory.warnings,
     ...(costResult.warning ? [costResult.warning] : []),
   ];
 
@@ -276,8 +260,6 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     warnings: warnings.length ? warnings : undefined,
     pendingSyncs: pendingSyncs.length ? pendingSyncs : undefined,
     syncPlan: slices.map(({ store, month }) => ({ store, month })),
-    pendingInventorySyncs: jardinsInventory.pendingSyncs.length ? jardinsInventory.pendingSyncs : undefined,
-    inventorySyncPlan: jardinsInventory.syncPlan.length ? jardinsInventory.syncPlan : undefined,
   };
   return response;
 }

@@ -918,31 +918,6 @@ export function InventoryTurnover({
         let result = payload as TurnoverResponse;
         setData(result);
         setLoaded(true);
-        const pendingInventory = forceRefresh
-          ? result.inventorySyncPlan || []
-          : result.pendingInventorySyncs || [];
-        let inventoryFailure = '';
-        for (const item of pendingInventory) {
-          const inventoryResponse = await fetch('/api/turnover/inventory-sync', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ...item, force: forceRefresh }),
-          });
-          if (!inventoryResponse.ok) {
-            const problem = (await inventoryResponse.json().catch(() => ({}))) as { error?: string };
-            inventoryFailure ||= problem.error || 'Não foi possível sincronizar um produto.';
-          }
-        }
-        if (pendingInventory.length) {
-          const refreshedInventory = await fetch(`/api/turnover?store=${nextStore}`, {
-            cache: 'no-store',
-          });
-          if (refreshedInventory.ok) {
-            result = (await refreshedInventory.json()) as TurnoverResponse;
-            setData(result);
-          }
-        }
-        if (inventoryFailure) setError(`Tiny V3 Jardins: ${inventoryFailure}`);
         const pending = forceRefresh
           ? result.syncPlan || []
           : result.pendingSyncs || [];
@@ -1249,16 +1224,10 @@ export function InventoryTurnover({
             <span className="text-[#81847c]"> peça por peça.</span>
           </h1>
           <p className="mt-4 max-w-2xl text-sm leading-6 text-[#666a62]">
-            Jardins usa os lançamentos de estoque do Tiny V3; JK usa as
-            transferências da planilha.
+            Jardins e JK usam as transferências da planilha Google Sheets.
             No Escritório, considera somente as vendas DizyCommerce aprovadas e
             faturadas. A primeira sincronização pode levar alguns minutos.
           </p>
-          {!commercialMode ? (
-            <a className="mt-3 inline-flex text-sm font-semibold underline" href="/api/tiny-v3/jardins/authorize">
-              Reconectar Tiny Jardins
-            </a>
-          ) : null}
         </div>
         <div
           className={`grid gap-3 ${commercialMode ? 'sm:grid-cols-[150px_minmax(200px,1fr)_190px_auto] lg:min-w-[820px]' : 'sm:grid-cols-[180px_minmax(220px,1fr)_auto] lg:min-w-[620px]'}`}
@@ -1340,11 +1309,6 @@ export function InventoryTurnover({
             Não foi possível calcular o giro.
           </span>{' '}
           {error}
-          {error.includes('/depositos') ? (
-            <a className="ml-2 font-semibold underline" href="/tiny-v3-jardins-check">
-              Ver diagnóstico e reconectar
-            </a>
-          ) : null}
         </div>
       ) : null}
       {data?.pendingSyncs?.length ? (
@@ -1358,13 +1322,6 @@ export function InventoryTurnover({
       ) : data?.warnings?.length ? (
         <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">
           Atenção aos dados: {data.warnings.join(' • ')}
-        </div>
-      ) : null}
-      {data?.pendingInventorySyncs?.length ? (
-        <div className="mt-4 rounded-2xl border border-[#acd0f1] bg-[#edf7ff] px-4 py-3 text-xs text-[#315f84]">
-          Atualização do estoque Jardins pelo Tiny V3 em andamento:{' '}
-          {data.pendingInventorySyncs.length} produto(s) restante(s). Os resultados
-          concluídos já foram salvos.
         </div>
       ) : null}
 

@@ -54,7 +54,7 @@ export default function TinyV3JardinsCheck() {
     `Etapa com falha: ${diagnostic.step}`,
     `HTTP: ${diagnostic.httpStatus ?? 'não disponível'}`,
     ...steps.map(({ key, path }) => `${path}: ${diagnostic.checks[key] ?? 'não testado'}`),
-    'OAuth2: token armazenado somente após todas as consultas do Giro funcionarem.',
+    'OAuth2: token armazenado somente após os testes da conexão V3 funcionarem.',
     'Nenhum Access Token, Refresh Token ou Client Secret está incluído neste diagnóstico.',
   ].join('\n') : '';
 
@@ -63,7 +63,7 @@ export default function TinyV3JardinsCheck() {
       <div className="space-y-2">
         <a className="text-sm underline" href="/">← Voltar ao Giro de Estoque</a>
         <h1 className="text-2xl font-semibold">Conexão Tiny Jardins</h1>
-        <p className="text-sm text-[#555a55]">O administrador deve entrar na conta Jardins e confirmar a leitura de Produtos, Estoque e Depósitos na Olist.</p>
+        <p className="text-sm text-[#555a55]">Esta conexão V3 está disponível para diagnóstico, mas o Giro usa atualmente os envios da planilha Google Sheets. A falha desta conexão não bloqueia o Giro.</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -79,14 +79,14 @@ export default function TinyV3JardinsCheck() {
         <h2 className="text-lg font-semibold">{loading ? 'Testando conexão…' : synchronized ? 'Tiny sincronizado' : 'Tiny não sincronizado'}</h2>
         <p className="mt-1 text-sm">
           {synchronized
-            ? 'Depósitos, Produtos e lançamentos de Estoque responderam HTTP 200. O Giro pode usar a API V3.'
-            : 'O Giro de Jardins permanece bloqueado até todas as consultas necessárias responderem HTTP 200.'}
+            ? 'Depósitos, Produtos e lançamentos de Estoque responderam HTTP 200. O Giro continua usando os envios da planilha.'
+            : 'A conexão V3 não está pronta, mas os envios do Giro são lidos da planilha Google Sheets.'}
         </p>
         {error ? <p className="mt-2 text-sm text-red-700" role="alert">{error}</p> : null}
       </section>
 
       <section className="rounded-2xl border border-[#d9ddd7] p-5">
-        <h2 className="font-semibold">Testes necessários ao Giro</h2>
+        <h2 className="font-semibold">Testes da conexão V3</h2>
         <div className="mt-3 divide-y divide-[#e7e9e5]">
           {steps.map(({ key, label, path }) => (
             <div className="flex flex-wrap justify-between gap-2 py-3 text-sm" key={key}>
