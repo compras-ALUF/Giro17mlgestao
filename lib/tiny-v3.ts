@@ -196,9 +196,34 @@ export async function tinyV3Request<T>(store: TinyV3Store, path: string, search?
     const message = problem && ('mensagem' in problem || 'message' in problem || 'erro' in problem || 'error' in problem || 'detail' in problem || 'detalhes' in problem)
       ? problem.mensagem || problem.message || problem.erro || problem.error || problem.detail || problem.detalhes
       : null;
-    throw new Error(message || `A API V3 do Tiny respondeu com HTTP ${response.status}.`);
+    const details = response.status === 401
+      ? [response.headers.get('www-authenticate'), problem ? JSON.stringify(problem).slice(0, 500) : null].filter(Boolean).join(' · ')
+      : '';
+    throw new Error(message || `A API V3 do Tiny respondeu com HTTP ${response.status}${details ? `: ${details}` : ''}.`);
   }
   return payload as T;
+}
+
+export async function getTinyV3TokenDiagnostic(store: TinyV3Store) {
+  const token = await readPersistentCache<OAuthToken>(tokenKey(store));
+  if (!token) return { saved: false };
+  let claims: Record<string, unknown> = {};
+  try {
+    const section = token.accessToken.split('.')[1];
+    if (section) {
+      const parsed = JSON.parse(atob(section.replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>;
+      claims = Object.fromEntries(['iss', 'aud', 'azp', 'scope', 'exp', 'iat'].map((key) => [key, parsed[key]]));
+    }
+  } catch {
+    // Some access tokens are opaque rather than JWTs.
+  }
+  return {
+    saved: true,
+    connectedAt: token.connectedAt,
+    accessExpiresAt: new Date(token.accessExpiresAt).toISOString(),
+    refreshExpiresAt: new Date(token.refreshExpiresAt).toISOString(),
+    claims,
+  };
 }
 
 export async function getTinyV3ConnectionStatus(store: TinyV3Store) {
