@@ -962,6 +962,8 @@ export function InventoryTurnover({
           }
         }
       } catch (caught) {
+        // A failed automatic load must not immediately retry and hammer the Tiny API.
+        setLoaded(true);
         setError(
           caught instanceof Error
             ? caught.message
@@ -1333,6 +1335,11 @@ export function InventoryTurnover({
             Não foi possível calcular o giro.
           </span>{' '}
           {error}
+          {error.includes('/depositos') ? (
+            <a className="ml-2 font-semibold underline" href="/api/tiny-v3/jardins/authorize">
+              Reautorizar Jardins
+            </a>
+          ) : null}
         </div>
       ) : null}
       {data?.pendingSyncs?.length ? (
