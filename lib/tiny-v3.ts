@@ -47,6 +47,16 @@ export type TinyV3Deposit = {
 export class TinyV3ConfigurationError extends Error {}
 export class TinyV3AuthorizationError extends Error {}
 
+function tokenClientMatches(token: string, clientId: string) {
+  try {
+    const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { azp?: string };
+    return claims.azp === clientId;
+  } catch {
+    // Opaque access tokens cannot be inspected locally.
+    return true;
+  }
+}
+
 const storeLabel = (store: TinyV3Store) => store === 'jardins' ? 'Jardins' : 'JK';
 const tokenKey = (store: TinyV3Store) => `tiny-v3-oauth:${store}`;
 const stateCookie = (store: TinyV3Store) => `tiny_v3_${store}_state`;
@@ -136,6 +146,16 @@ export async function exchangeTinyV3AuthorizationCode(store: TinyV3Store, code: 
     grant_type: 'authorization_code', client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, code,
   }));
   const token = normalizedToken(payload);
+  if (!tokenClientMatches(token.accessToken, clientId)) {
+    throw new TinyV3AuthorizationError(`O token recebido não pertence ao aplicativo configurado para ${storeLabel(store)}.`);
+  }
+  // Do not replace a working connection or report success before the required API permission works.
+  const depositsResponse = await fetch(`${API_URL}/depositos`, {
+    headers: { authorization: `Bearer ${token.accessToken}`, accept: 'application/json' },
+  });
+  if (!depositsResponse.ok) {
+    throw new TinyV3AuthorizationError(`A autorização de ${storeLabel(store)} não liberou a leitura de Depósitos (HTTP ${depositsResponse.status}). Confira a conta e autorize novamente como administrador.`);
+  }
   await writePersistentCache(tokenKey(store), token);
   return token;
 }
@@ -146,6 +166,10 @@ async function refreshTinyV3Token(store: TinyV3Store, token: OAuthToken) {
   const running = refreshInFlight.get(store);
   if (running) return running;
   const refresh = (async () => {
+    const latest = await readPersistentCache<OAuthToken>(tokenKey(store));
+    if (latest?.refreshToken && latest.refreshToken !== token.refreshToken && latest.accessExpiresAt > Date.now() + 60_000) {
+      return latest;
+    }
     if (!token.refreshToken || token.refreshExpiresAt <= Date.now()) {
       throw new TinyV3AuthorizationError(`A autorização do Tiny V3 expirou. Conecte novamente a conta ${storeLabel(store)}.`);
     }
@@ -154,6 +178,9 @@ async function refreshTinyV3Token(store: TinyV3Store, token: OAuthToken) {
       grant_type: 'refresh_token', client_id: clientId, client_secret: clientSecret, refresh_token: token.refreshToken,
     }));
     const refreshed = normalizedToken(payload, token);
+    if (!tokenClientMatches(refreshed.accessToken, clientId)) {
+      throw new TinyV3AuthorizationError(`O token renovado não pertence ao aplicativo configurado para ${storeLabel(store)}.`);
+    }
     await writePersistentCache(tokenKey(store), refreshed);
     return refreshed;
   })().finally(() => { refreshInFlight.delete(store); });
@@ -194,19 +221,11 @@ export async function tinyV3Request<T>(store: TinyV3Store, path: string, search?
   } | null = null;
   try { payload = JSON.parse(responseText) as T; } catch { /* Some gateway errors are plain text or HTML. */ }
   if (!response.ok) {
-    const problem = payload && typeof payload === 'object' ? payload : null;
-    const message = problem && ('mensagem' in problem || 'message' in problem || 'erro' in problem || 'error' in problem || 'detail' in problem || 'detalhes' in problem)
-      ? problem.mensagem || problem.message || problem.erro || problem.error || problem.detail || problem.detalhes
-      : null;
-    const details = response.status === 401
-      ? [
-          response.url,
-          response.headers.get('content-type'),
-          response.headers.get('www-authenticate'),
-          problem ? JSON.stringify(problem).slice(0, 500) : responseText.slice(0, 500),
-        ].filter(Boolean).join(' · ')
-      : '';
-    throw new Error(message || `A API V3 do Tiny respondeu com HTTP ${response.status}${details ? `: ${details}` : ''}.`);
+    if (response.status === 401) {
+      throw new TinyV3AuthorizationError(`A API V3 do Tiny recusou a autorização de ${storeLabel(store)} para ${path} (HTTP 401), mesmo após renovar o token. Reautorize a conta correta como administrador.`);
+    }
+    // Do not forward arbitrary upstream response text; it could contain sensitive data.
+    throw new Error(`A API V3 do Tiny respondeu com HTTP ${response.status} em ${path}.`);
   }
   return payload as T;
 }
@@ -236,13 +255,13 @@ export async function getTinyV3TokenDiagnostic(store: TinyV3Store) {
 export async function getTinyV3ConnectionStatus(store: TinyV3Store) {
   const configured = tinyV3IsConfigured(store);
   const token = configured ? await readPersistentCache<OAuthToken>(tokenKey(store)) : null;
-  if (!configured || !token?.accessToken) return { configured, connected: false, needsReconnect: false, deposit: null as TinyV3Deposit | null };
-  if (token.refreshExpiresAt <= Date.now()) return { configured, connected: false, needsReconnect: true, deposit: null as TinyV3Deposit | null };
+  if (!configured || !token?.accessToken) return { configured, connected: false, needsReconnect: false, httpStatus: null as number | null, deposit: null as TinyV3Deposit | null };
+  if (token.refreshExpiresAt <= Date.now()) return { configured, connected: false, needsReconnect: true, httpStatus: null as number | null, deposit: null as TinyV3Deposit | null };
   try {
     const deposits = await tinyV3Request<TinyV3Deposit[]>(store, '/depositos');
-    return { configured, connected: true, needsReconnect: false, deposit: selectTinyV3Deposit(store, deposits) };
+    return { configured, connected: true, needsReconnect: false, httpStatus: 200, deposit: selectTinyV3Deposit(store, deposits) };
   } catch (error) {
-    if (error instanceof TinyV3AuthorizationError) return { configured, connected: false, needsReconnect: true, deposit: null as TinyV3Deposit | null };
+    if (error instanceof TinyV3AuthorizationError) return { configured, connected: false, needsReconnect: true, httpStatus: error.message.includes('HTTP 401') ? 401 : null, deposit: null as TinyV3Deposit | null };
     throw error;
   }
 }

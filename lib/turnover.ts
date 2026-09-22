@@ -4,6 +4,7 @@ import { collection17ProductIdentity, normalizeProductName } from './collection-
 import { readPersistentCache, writePersistentCache } from './persistent-cache';
 import { getProductCosts, resolveProductCost } from './product-costs';
 import { getJardinsV3Inventory } from './tiny-v3-inventory';
+import { getTinyV3ConnectionStatus } from './tiny-v3';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const DAY_MS = 86_400_000;
@@ -119,6 +120,12 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
 }
 
 export async function getTurnover(storeFilter: TurnoverStoreId): Promise<TurnoverResponse> {
+  if (storeFilter === 'jardins' || storeFilter === 'all') {
+    const connection = await getTinyV3ConnectionStatus('jardins');
+    if (!connection.connected || connection.httpStatus !== 200) {
+      throw new Error('Giro de Jardins indisponível: a API Tiny V3 não confirmou HTTP 200 em /depositos. Reautorize Jardins como administrador em /api/tiny-v3/jardins/authorize.');
+    }
+  }
   const [sheet, costResult] = await Promise.all([
     getShipments(),
     getProductCosts().then((result) => ({ ...result, warning: '' })).catch((error) => ({

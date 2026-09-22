@@ -94,7 +94,11 @@ export function SalesDashboard() {
       const query = new URLSearchParams(filters);
       const response = await fetch(`/api/sales?${query}`, { cache: 'no-store' });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Não foi possível atualizar os dados.');
+      if (!response.ok) throw new Error(
+        payload && typeof payload === 'object' && 'error' in payload && typeof payload.error === 'string'
+          ? payload.error
+          : 'Não foi possível atualizar os dados.',
+      );
       setData(payload as SalesResponse);
       setAppliedStore(filters.store);
       return payload as SalesResponse;
