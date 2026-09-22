@@ -1,0 +1,1 @@
+import{i as e}from"./tiny-v3-CdA4oyeI.js";var t=`force-dynamic`;async function n(){try{return Response.json(await e(`jk`),{headers:{"cache-control":`private, no-store`}})}catch(e){return Response.json({error:e instanceof Error?e.message:`Não foi possível verificar a conexão com o Tiny V3.`},{status:500})}}export{n as GET,t as dynamic};

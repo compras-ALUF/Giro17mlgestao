@@ -1,0 +1,1 @@
+import{i as e}from"./tiny-v3-Cb__c355.js";var t=`force-dynamic`;async function n(){try{return Response.json(await e(`jardins`),{headers:{"cache-control":`private, no-store`}})}catch(e){return Response.json({error:e instanceof Error?e.message:`Não foi possível verificar a conexão com o Tiny V3.`},{status:500})}}export{n as GET,t as dynamic};
