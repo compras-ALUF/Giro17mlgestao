@@ -7,6 +7,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InventoryTurnover } from '@/components/inventory-turnover';
+import { GeneralTurnover } from '@/components/general-turnover';
 import { normalizeProductName } from '@/lib/collection-17';
 import type { CollectionId, SalesResponse, StoreId } from '@/lib/sales-types';
 import type { TurnoverResponse } from '@/lib/turnover-types';
@@ -213,7 +214,7 @@ export function SalesDashboard() {
           <TabsList className="order-3 h-10 w-full justify-start overflow-x-auto bg-[#e9eae3] p-1 sm:order-none sm:w-auto" aria-label="Áreas do sistema">
             <TabsTrigger value="sales" className="shrink-0 px-4"><ShoppingBag aria-hidden="true" /> Vendas</TabsTrigger>
             <TabsTrigger value="turnover" className="shrink-0 px-4"><RefreshCw aria-hidden="true" /> Giro de Estoque</TabsTrigger>
-            <TabsTrigger value="commercial-performance" className="shrink-0 px-4"><ArrowUpRight aria-hidden="true" /> Performance de Produto &amp; Giro Comercial</TabsTrigger>
+            <TabsTrigger value="general-turnover" className="shrink-0 px-4"><CalendarDays aria-hidden="true" /> Giro Geral por Período</TabsTrigger>
           </TabsList>
           <div className="hidden items-center gap-2 rounded-full border border-[#dadbd4] bg-white px-3 py-2 text-xs text-[#62655e] sm:flex">
             <span className={`size-2 rounded-full ${error ? 'bg-[#dc5145]' : 'bg-[#83b934]'}`} />
@@ -309,7 +310,7 @@ export function SalesDashboard() {
       </div>
       </TabsContent>
       <TabsContent value="turnover" className="mt-0"><InventoryTurnover active={activeTab === 'turnover'} /></TabsContent>
-      <TabsContent value="commercial-performance" className="mt-0"><InventoryTurnover active={activeTab === 'commercial-performance'} mode="commercial" /></TabsContent>
+      <TabsContent value="general-turnover" className="mt-0"><GeneralTurnover active={activeTab === 'general-turnover'} /></TabsContent>
       </Tabs>
     </main>
   );
