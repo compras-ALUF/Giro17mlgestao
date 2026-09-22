@@ -4,7 +4,9 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const authorization = createTinyV3Authorization('jardins');
+    // Reopen the permission screen so Product and Stock grants are attached to
+    // the new access token when the app permissions have changed in Tiny.
+    const authorization = createTinyV3Authorization('jardins', true);
     return new Response(null, {
       status: 302,
       headers: { location: authorization.url, 'set-cookie': authorization.cookie },
