@@ -5,6 +5,7 @@ import {
   Boxes,
   Clock3,
   DollarSign,
+  Download,
   Gauge,
   PackageCheck,
   Percent,
@@ -117,6 +118,55 @@ function commercialPeriodKey(selectedAction?: CommercialAction) {
 function formatDateKey(value: string) {
   const [year, month, day] = value.split('-');
   return `${day}/${month}/${year}`;
+}
+
+function csvText(value: string) {
+  // Spreadsheet apps can evaluate imported cells as formulas.
+  const safe = /^\s*[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+function csvNumber(value: number | null, fractionDigits = 0) {
+  return value == null || !Number.isFinite(value)
+    ? ''
+    : value.toFixed(fractionDigits).replace('.', ',');
+}
+
+function downloadTurnoverCsv(rows: TurnoverRow[], store: TurnoverStoreId) {
+  const headers = [
+    'Produto', 'Cor', 'Entrada', 'Peças enviadas', 'Peças vendidas',
+    'Estoque atual', 'Taxa de giro (%)', 'Dias em estoque',
+    'Faturamento líquido (R$)', 'CMV (R$)', 'Lucro bruto (R$)',
+    'Margem bruta (%)',
+  ];
+  const lines = [
+    headers.map(csvText).join(';'),
+    ...rows.map((row) => [
+      csvText(row.product),
+      csvText(row.color),
+      csvNumber(getProductEntry(row.product, row.color)),
+      csvNumber(row.inventoryTracked ? row.sent : null),
+      csvNumber(row.sold),
+      csvNumber(row.inventoryTracked ? row.currentStock : null),
+      csvNumber(row.inventoryTracked ? row.turnoverRate : null, 1),
+      csvNumber(row.averageDays, 1),
+      csvNumber(row.netRevenue, 2),
+      csvNumber(row.sold > 0 ? row.cmv : row.inventoryCost, 2),
+      csvNumber(row.grossProfit, 2),
+      csvNumber(row.grossMargin, 1),
+    ].join(';')),
+  ];
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], {
+    type: 'text/csv;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `envios-e-giro-${store}-${localDateKey(new Date())}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function groupRowsByProductAndColor(rows: TurnoverRow[]) {
@@ -274,6 +324,8 @@ function InventoryRowsTable({
   colorOptions = [],
   updateColumnFilter,
   clearColumnFilters,
+  onExport,
+  exportDisabled = false,
 }: {
   id: string;
   title: string;
@@ -292,6 +344,8 @@ function InventoryRowsTable({
   colorOptions?: string[];
   updateColumnFilter?: (key: keyof TurnoverColumnFilters, value: string) => void;
   clearColumnFilters?: () => void;
+  onExport?: () => void;
+  exportDisabled?: boolean;
 }) {
   return (
     <section
@@ -305,9 +359,24 @@ function InventoryRowsTable({
           </h2>
           <p className="mt-1 text-sm text-[#74776f]">{subtitle}</p>
         </div>
-        <span className="text-xs text-[#777a72]">
-          Planilha atualizada a cada 5 minutos
-        </span>
+        <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+          <span className="text-xs text-[#777a72]">
+            Planilha atualizada a cada 5 minutos
+          </span>
+          {onExport ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 border-[#d7d8d1] bg-white px-3 text-xs font-semibold"
+              onClick={onExport}
+              disabled={exportDisabled}
+              title="Baixa um arquivo CSV com os filtros aplicados para importar no Google Sheets"
+            >
+              <Download className="size-4" aria-hidden="true" />
+              Baixar para Google Sheets (.csv)
+            </Button>
+          ) : null}
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table
@@ -1541,6 +1610,8 @@ export function InventoryTurnover({
             setColumnFilters((current) => ({ ...current, [key]: value }))
           }
           clearColumnFilters={() => setColumnFilters(EMPTY_TURNOVER_FILTERS)}
+          onExport={() => downloadTurnoverCsv(filteredTurnoverRows, store)}
+          exportDisabled={!data || loading || financialsPending || filteredTurnoverRows.length === 0}
         />
       )}
       <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row">
