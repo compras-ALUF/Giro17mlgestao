@@ -1254,6 +1254,11 @@ export function InventoryTurnover({
             No Escritório, considera somente as vendas DizyCommerce aprovadas e
             faturadas. A primeira sincronização pode levar alguns minutos.
           </p>
+          {!commercialMode ? (
+            <a className="mt-3 inline-flex text-sm font-semibold underline" href="/api/tiny-v3/jardins/authorize">
+              Reconectar Tiny Jardins
+            </a>
+          ) : null}
         </div>
         <div
           className={`grid gap-3 ${commercialMode ? 'sm:grid-cols-[150px_minmax(200px,1fr)_190px_auto] lg:min-w-[820px]' : 'sm:grid-cols-[180px_minmax(220px,1fr)_auto] lg:min-w-[620px]'}`}
@@ -1336,8 +1341,8 @@ export function InventoryTurnover({
           </span>{' '}
           {error}
           {error.includes('/depositos') ? (
-            <a className="ml-2 font-semibold underline" href="/api/tiny-v3/jardins/authorize">
-              Reautorizar Jardins
+            <a className="ml-2 font-semibold underline" href="/tiny-v3-jardins-check">
+              Ver diagnóstico e reconectar
             </a>
           ) : null}
         </div>

@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { readPersistentCache, writePersistentCache } from './persistent-cache';
+import { readPersistentCache, writePersistentCache, writePersistentCacheRequired } from './persistent-cache';
 
 const AUTH_URL = 'https://accounts.tiny.com.br/realms/tiny/protocol/openid-connect/auth';
 const TOKEN_URL = 'https://accounts.tiny.com.br/realms/tiny/protocol/openid-connect/token';
@@ -46,6 +46,105 @@ export type TinyV3Deposit = {
 
 export class TinyV3ConfigurationError extends Error {}
 export class TinyV3AuthorizationError extends Error {}
+
+type ProbeStep = 'depositos' | 'produtos' | 'estoque';
+type ProbeChecks = Record<ProbeStep, number | null>;
+type SafeDiagnostic = {
+  checkedAt: string;
+  step: ProbeStep | 'oauth';
+  httpStatus: number | null;
+  checks: ProbeChecks;
+  reason: string;
+};
+
+class TinyV3ProbeError extends TinyV3AuthorizationError {
+  constructor(readonly diagnostic: SafeDiagnostic) {
+    super(diagnostic.reason);
+  }
+}
+
+const diagnosticKey = (store: TinyV3Store) => `tiny-v3-oauth-diagnostic:${store}`;
+const blankChecks = (): ProbeChecks => ({ depositos: null, produtos: null, estoque: null });
+
+function httpStatusFromError(error: unknown) {
+  if (error instanceof TinyV3HttpError) return error.status;
+  const match = error instanceof Error ? error.message.match(/HTTP (\d{3})/) : null;
+  return match ? Number(match[1]) : null;
+}
+
+class TinyV3HttpError extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+function probeFailure(step: ProbeStep, status: number | null, checks: ProbeChecks): SafeDiagnostic {
+  const label = { depositos: 'Depósitos', produtos: 'Produtos', estoque: 'lançamentos de Estoque' }[step];
+  return {
+    checkedAt: new Date().toISOString(), step, httpStatus: status, checks: { ...checks },
+    reason: `A consulta de ${label} da API V3 falhou${status ? ` (HTTP ${status})` : ''}. Confirme a conta Jardins e as permissões de leitura do aplicativo na Olist.`,
+  };
+}
+
+type TinyV3Requester = <T>(path: string, search?: URLSearchParams) => Promise<T>;
+
+async function probeGiroQueries(store: TinyV3Store, request: TinyV3Requester) {
+  const checks = blankChecks();
+  const check = async <T>(step: ProbeStep, path: string, search?: URLSearchParams) => {
+    try {
+      const result = await request<T>(path, search);
+      checks[step] = 200;
+      return result;
+    } catch (error) {
+      const status = httpStatusFromError(error);
+      checks[step] = status;
+      throw new TinyV3ProbeError(probeFailure(step, status, checks));
+    }
+  };
+  const deposits = await check<TinyV3Deposit[]>('depositos', '/depositos');
+  const deposit = selectTinyV3Deposit(store, deposits);
+  if (!deposit) throw new TinyV3ProbeError(probeFailure('depositos', 200, checks));
+  const products = await check<{ itens?: Array<{ id?: number; tipoVariacao?: string | null }> }>(
+    'produtos', '/produtos', new URLSearchParams({ situacao: 'A', limit: '100', offset: '0' }),
+  );
+  const sample = products.itens?.find((item) => Number.isFinite(item.id) && item.tipoVariacao !== 'P');
+  if (!sample?.id) {
+    throw new TinyV3ProbeError({
+      checkedAt: new Date().toISOString(), step: 'estoque', httpStatus: null, checks,
+      reason: 'Produtos respondeu HTTP 200, mas não retornou uma variante ativa para testar os lançamentos de Estoque.',
+    });
+  }
+  await check<unknown>(
+    'estoque', `/estoque/${sample.id}/logs-movimentacao`,
+    new URLSearchParams({
+      dataInicio: '2020-01-01', dataFim: new Date().toISOString().slice(0, 10),
+      idDeposito: String(deposit.id), limit: '1', offset: '0',
+    }),
+  );
+  return { checks, deposit };
+}
+
+async function requestWithAccessToken<T>(accessToken: string, path: string, search?: URLSearchParams): Promise<T> {
+  const url = new URL(`${API_URL}${path}`);
+  if (search) search.forEach((value, key) => url.searchParams.append(key, value));
+  const response = await fetch(url, { headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' } });
+  if (response.status !== 200) throw new TinyV3HttpError(response.status);
+  return response.json() as Promise<T>;
+}
+
+export async function saveTinyV3Diagnostic(store: TinyV3Store, error: unknown) {
+  const diagnostic = error instanceof TinyV3ProbeError ? error.diagnostic : {
+    checkedAt: new Date().toISOString(), step: 'oauth' as const,
+    httpStatus: httpStatusFromError(error), checks: blankChecks(),
+    reason: error instanceof TinyV3AuthorizationError ? error.message : 'A autorização OAuth2 não foi concluída.',
+  };
+  await writePersistentCache(diagnosticKey(store), diagnostic);
+  return diagnostic;
+}
+
+export async function getTinyV3Diagnostic(store: TinyV3Store) {
+  return readPersistentCache<SafeDiagnostic>(diagnosticKey(store));
+}
 
 function tokenClientMatches(token: string, clientId: string) {
   try {
@@ -124,7 +223,7 @@ async function requestToken(parameters: URLSearchParams) {
   });
   const payload = await response.json().catch(() => ({})) as TokenResponse;
   if (!response.ok || !payload.access_token) {
-    throw new TinyV3AuthorizationError(payload.error_description || payload.error || `O Tiny recusou a autenticação (HTTP ${response.status}).`);
+    throw new TinyV3AuthorizationError(`O Tiny recusou a autenticação OAuth2 (HTTP ${response.status}).`);
   }
   return payload;
 }
@@ -149,14 +248,14 @@ export async function exchangeTinyV3AuthorizationCode(store: TinyV3Store, code: 
   if (!tokenClientMatches(token.accessToken, clientId)) {
     throw new TinyV3AuthorizationError(`O token recebido não pertence ao aplicativo configurado para ${storeLabel(store)}.`);
   }
-  // Do not replace a working connection or report success before the required API permission works.
-  const depositsResponse = await fetch(`${API_URL}/depositos`, {
-    headers: { authorization: `Bearer ${token.accessToken}`, accept: 'application/json' },
-  });
-  if (!depositsResponse.ok) {
-    throw new TinyV3AuthorizationError(`A autorização de ${storeLabel(store)} não liberou a leitura de Depósitos (HTTP ${depositsResponse.status}). Confira a conta e autorize novamente como administrador.`);
+  // A new grant is committed only after every API query needed by Giro works.
+  if (store === 'jardins') {
+    await probeGiroQueries(store, <T>(path: string, search?: URLSearchParams) => requestWithAccessToken<T>(token.accessToken, path, search));
+  } else {
+    await requestWithAccessToken<TinyV3Deposit[]>(token.accessToken, '/depositos');
   }
-  await writePersistentCache(tokenKey(store), token);
+  await writePersistentCacheRequired(tokenKey(store), token);
+  await writePersistentCache(diagnosticKey(store), null);
   return token;
 }
 
@@ -181,7 +280,7 @@ async function refreshTinyV3Token(store: TinyV3Store, token: OAuthToken) {
     if (!tokenClientMatches(refreshed.accessToken, clientId)) {
       throw new TinyV3AuthorizationError(`O token renovado não pertence ao aplicativo configurado para ${storeLabel(store)}.`);
     }
-    await writePersistentCache(tokenKey(store), refreshed);
+    await writePersistentCacheRequired(tokenKey(store), refreshed);
     return refreshed;
   })().finally(() => { refreshInFlight.delete(store); });
   refreshInFlight.set(store, refresh);
@@ -255,13 +354,19 @@ export async function getTinyV3TokenDiagnostic(store: TinyV3Store) {
 export async function getTinyV3ConnectionStatus(store: TinyV3Store) {
   const configured = tinyV3IsConfigured(store);
   const token = configured ? await readPersistentCache<OAuthToken>(tokenKey(store)) : null;
-  if (!configured || !token?.accessToken) return { configured, connected: false, needsReconnect: false, httpStatus: null as number | null, deposit: null as TinyV3Deposit | null };
-  if (token.refreshExpiresAt <= Date.now()) return { configured, connected: false, needsReconnect: true, httpStatus: null as number | null, deposit: null as TinyV3Deposit | null };
+  const lastDiagnostic = store === 'jardins' ? await getTinyV3Diagnostic(store) : null;
+  if (!configured || !token?.accessToken) return { configured, connected: false, needsReconnect: false, httpStatus: null as number | null, deposit: null as TinyV3Deposit | null, checks: blankChecks(), diagnostic: lastDiagnostic };
+  if (token.refreshExpiresAt <= Date.now()) return { configured, connected: false, needsReconnect: true, httpStatus: null as number | null, deposit: null as TinyV3Deposit | null, checks: blankChecks(), diagnostic: lastDiagnostic };
   try {
+    if (store === 'jardins') {
+      const result = await probeGiroQueries(store, <T>(path: string, search?: URLSearchParams) => tinyV3Request<T>(store, path, search));
+      return { configured, connected: true, needsReconnect: false, httpStatus: 200, deposit: result.deposit, checks: result.checks, diagnostic: null };
+    }
     const deposits = await tinyV3Request<TinyV3Deposit[]>(store, '/depositos');
-    return { configured, connected: true, needsReconnect: false, httpStatus: 200, deposit: selectTinyV3Deposit(store, deposits) };
+    return { configured, connected: true, needsReconnect: false, httpStatus: 200, deposit: selectTinyV3Deposit(store, deposits), checks: { ...blankChecks(), depositos: 200 }, diagnostic: null };
   } catch (error) {
-    if (error instanceof TinyV3AuthorizationError) return { configured, connected: false, needsReconnect: true, httpStatus: error.message.includes('HTTP 401') ? 401 : null, deposit: null as TinyV3Deposit | null };
+    if (error instanceof TinyV3ProbeError) return { configured, connected: false, needsReconnect: error.diagnostic.httpStatus === 401, httpStatus: error.diagnostic.httpStatus, deposit: null as TinyV3Deposit | null, checks: error.diagnostic.checks, diagnostic: error.diagnostic };
+    if (error instanceof TinyV3AuthorizationError) return { configured, connected: false, needsReconnect: true, httpStatus: httpStatusFromError(error), deposit: null as TinyV3Deposit | null, checks: blankChecks(), diagnostic: lastDiagnostic };
     throw error;
   }
 }

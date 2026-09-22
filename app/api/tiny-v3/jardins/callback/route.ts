@@ -1,9 +1,9 @@
-import { clearTinyV3StateCookie, exchangeTinyV3AuthorizationCode, identifyTinyV3AuthorizationStore } from '@/lib/tiny-v3';
+import { clearTinyV3StateCookie, exchangeTinyV3AuthorizationCode, identifyTinyV3AuthorizationStore, saveTinyV3Diagnostic, TinyV3AuthorizationError, type TinyV3Store } from '@/lib/tiny-v3';
 
 export const dynamic = 'force-dynamic';
 
-function home(request: Request, result: 'connected' | 'error', message?: string, cookie?: string) {
-  const url = new URL('/', request.url);
+function home(request: Request, result: 'connected' | 'error', message?: string, cookie?: string, store?: TinyV3Store | null) {
+  const url = new URL(store === 'jardins' ? '/tiny-v3-jardins-check' : '/', request.url);
   url.searchParams.set('tinyV3', result);
   if (message) url.searchParams.set('message', message.slice(0, 180));
   return new Response(null, {
@@ -18,14 +18,18 @@ export async function GET(request: Request) {
   const state = url.searchParams.get('state');
   const oauthError = url.searchParams.get('error_description') || url.searchParams.get('error');
   const store = identifyTinyV3AuthorizationStore(request.headers.get('cookie'), state);
-  if (oauthError) return home(request, 'error', oauthError, store ? clearTinyV3StateCookie(store) : undefined);
+  if (oauthError) {
+    if (store === 'jardins') await saveTinyV3Diagnostic(store, new TinyV3AuthorizationError('A autorização foi recusada ou cancelada na Olist.'));
+    return home(request, 'error', 'A autorização foi recusada ou cancelada na Olist.', store ? clearTinyV3StateCookie(store) : undefined, store);
+  }
   if (!code || !store) {
     return home(request, 'error', 'A validação de segurança da autorização expirou. Tente conectar novamente.');
   }
   try {
     await exchangeTinyV3AuthorizationCode(store, code);
-    return home(request, 'connected', undefined, clearTinyV3StateCookie(store));
+    return home(request, 'connected', undefined, clearTinyV3StateCookie(store), store);
   } catch (error) {
-    return home(request, 'error', error instanceof Error ? error.message : 'Falha ao concluir a autorização.', clearTinyV3StateCookie(store));
+    if (store === 'jardins') await saveTinyV3Diagnostic(store, error);
+    return home(request, 'error', error instanceof TinyV3AuthorizationError ? error.message : 'Falha ao concluir a autorização.', clearTinyV3StateCookie(store), store);
   }
 }

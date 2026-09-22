@@ -32,3 +32,18 @@ export async function writePersistentCache(key: string, value: unknown) {
     // The live integration remains available if persistent cache is temporarily unavailable.
   }
 }
+
+export async function writePersistentCacheRequired(key: string, value: unknown) {
+  const db = database();
+  if (!db) throw new Error('O armazenamento seguro da integração está indisponível.');
+  try {
+    await db.prepare(`
+      INSERT INTO api_cache (key, payload, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `).bind(key, JSON.stringify(value), Date.now()).run();
+  } catch {
+    // Never include the stored value, token, or database error in application logs.
+    throw new Error('Não foi possível salvar a autorização no armazenamento seguro.');
+  }
+}
