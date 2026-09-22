@@ -121,6 +121,7 @@ export async function getGeneralTurnover(
   }
 
   const rows = [...grouped.values()]
+    .filter((row) => row.sold > 0 || (row.currentStock ?? 0) > 0)
     .filter((row) => collectionFilter === 'all' || row.collection === collectionFilter)
     .map((row) => ({
       ...row,
