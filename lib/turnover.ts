@@ -3,6 +3,7 @@ import { displayProductName, getSoldItemEventsForPeriod } from './tiny';
 import { collection17ProductIdentity, normalizeProductName } from './collection-17';
 import { readPersistentCache, writePersistentCache } from './persistent-cache';
 import { getProductCosts, resolveProductCost } from './product-costs';
+import { getJardinsV3Inventory } from './tiny-v3-inventory';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const DAY_MS = 86_400_000;
@@ -129,7 +130,14 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   if (!sheet.shipments.length) {
     return { summary: { sent: 0, sold: 0, currentStock: 0, turnoverRate: 0, averageDays: null, netRevenue: 0, cmv: 0, grossProfit: 0, grossMargin: null, grossProfitPerDay: null, missingCostRows: 0 }, rows: [], sheetUpdatedAt: sheet.updatedAt, updatedAt: new Date().toISOString() };
   }
-  const shipments = sheet.shipments.filter((item) => storeFilter === 'all' || item.store === storeFilter);
+  const jardinsInventory = storeFilter === 'jk' || storeFilter === 'escritorio'
+    ? { shipments: [] as Shipment[], pendingSyncs: [], syncPlan: [], warnings: [] }
+    : await getJardinsV3Inventory(sheet.shipments);
+  const inventoryShipments = [
+    ...sheet.shipments.filter((item) => item.store === 'jk'),
+    ...jardinsInventory.shipments,
+  ];
+  const shipments = inventoryShipments.filter((item) => storeFilter === 'all' || item.store === storeFilter);
   const earliest = new Date(Math.min(...sheet.shipments.map((item) => item.date.getTime())));
   const months = monthsBetween(earliest, new Date());
   const stores = (['jardins', 'escritorio', 'jk'] as const).filter(
@@ -148,7 +156,11 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     ...event,
     date: new Date(event.date),
   })));
-  const warnings = [...slices.flatMap((slice) => slice.cached?.warnings || []), ...(costResult.warning ? [costResult.warning] : [])];
+  const warnings = [
+    ...slices.flatMap((slice) => slice.cached?.warnings || []),
+    ...jardinsInventory.warnings,
+    ...(costResult.warning ? [costResult.warning] : []),
+  ];
 
   const shipmentGroups = new Map<string, { product: string; color: string; items: Shipment[] }>();
   const saleGroups = new Map<string, SoldItemEvent[]>();
@@ -213,7 +225,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
         grossMargin: netRevenue && grossProfit != null ? (grossProfit / netRevenue) * 100 : null,
         grossProfitPerDay: null,
         missingCost: unitCost == null,
-      };
+      } satisfies TurnoverRow;
     }
     const { items, product, color } = group;
     const sent = items.reduce((sum, item) => sum + item.quantity, 0);
@@ -246,7 +258,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       grossMargin: result.netRevenue && grossProfit != null ? (grossProfit / result.netRevenue) * 100 : null,
       grossProfitPerDay: averageDays == null || grossProfit == null ? null : grossProfit / Math.max(averageDays, 1),
       missingCost: unitCost == null,
-    };
+    } satisfies TurnoverRow;
   }).sort((a, b) => b.turnoverRate - a.turnoverRate || b.sold - a.sold || a.product.localeCompare(b.product, 'pt-BR'));
 
   const response: TurnoverResponse = {
@@ -257,6 +269,8 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     warnings: warnings.length ? warnings : undefined,
     pendingSyncs: pendingSyncs.length ? pendingSyncs : undefined,
     syncPlan: slices.map(({ store, month }) => ({ store, month })),
+    pendingInventorySyncs: jardinsInventory.pendingSyncs.length ? jardinsInventory.pendingSyncs : undefined,
+    inventorySyncPlan: jardinsInventory.syncPlan.length ? jardinsInventory.syncPlan : undefined,
   };
   return response;
 }

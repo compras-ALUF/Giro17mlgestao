@@ -49,6 +49,8 @@ export type TurnoverResponse = {
     store: Exclude<TurnoverStoreId, 'all'>;
     month: string;
   }>;
+  pendingInventorySyncs?: Array<{ product: string }>;
+  inventorySyncPlan?: Array<{ product: string }>;
 };
 
 export type Shipment = {

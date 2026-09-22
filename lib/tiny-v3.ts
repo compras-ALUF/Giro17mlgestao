@@ -178,6 +178,11 @@ export async function tinyV3Request<T>(store: TinyV3Store, path: string, search?
   };
   let response = await execute(false);
   if (response.status === 401) response = await execute(true);
+  for (let attempt = 0; response.status === 429 && attempt < 2; attempt += 1) {
+    const retryAfterSeconds = Number(response.headers.get('retry-after')) || (attempt + 1) * 2;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(retryAfterSeconds, 10) * 1000));
+    response = await execute(false);
+  }
   const payload = await response.json().catch(() => null) as T | {
     mensagem?: string;
     message?: string;
