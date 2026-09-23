@@ -1344,8 +1344,9 @@ export function InventoryTurnover({
           </h1>
           <p className="mt-4 max-w-2xl text-sm leading-6 text-[#666a62]">
             Jardins e JK usam entradas e saídas da planilha Google Sheets;
-            as vendas vêm do Tiny desde 01/06/2026. O E-commerce considera
-            somente vendas DizyCommerce nos status configurados.
+            as vendas vêm do Tiny desde 01/01/2026. Jardins e JK consideram
+            pedidos Aprovados e Faturados; o E-commerce mantém os status
+            configurados e considera somente DizyCommerce.
           </p>
         </div>
         <div
@@ -1475,8 +1476,8 @@ export function InventoryTurnover({
               : searchActive
                 ? 'Vendas dos produtos encontrados'
                 : salesOnlyStore
-                  ? 'Vendas DizyCommerce nos status configurados'
-                  : 'Peças vendidas no Tiny desde 01/06/2026'
+                  ? 'Vendas DizyCommerce nos status configurados desde 01/01/2026'
+                  : 'Peças vendidas no Tiny desde 01/01/2026'
           }
           icon={TrendingUp}
           tone="lime"
@@ -1667,7 +1668,7 @@ export function InventoryTurnover({
       )}
       <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row">
         <p>
-          Estoque atual = entradas − saídas da planilha − vendas do Tiny desde 01/06/2026. A planilha não informa a data de entrada para calcular dias em estoque.
+          Estoque atual = entradas − saídas da planilha − vendas do Tiny desde 01/01/2026. A planilha não informa a data de entrada para calcular dias em estoque.
         </p>
         <p>
           {data

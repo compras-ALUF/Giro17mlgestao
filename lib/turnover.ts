@@ -1,5 +1,4 @@
-import { getShipments } from './shipments';
-import { getStoreInventory, INVENTORY_START, type StoreInventoryItem } from './store-inventory';
+import { getStoreInventory, type StoreInventoryItem } from './store-inventory';
 import { displayProductName, getSoldItemEventsForPeriod } from './tiny';
 import { collection17ProductIdentity, normalizeProductName } from './collection-17';
 import { readPersistentCache, writePersistentCache } from './persistent-cache';
@@ -7,6 +6,7 @@ import { getProductCosts, resolveProductCost } from './product-costs';
 import type { SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const STORE_LABELS = { jardins: 'Jardins', escritorio: 'E-commerce', jk: 'JK' } as const;
+const SALES_START = new Date(2026, 0, 1);
 
 function summarizeRows(rows: TurnoverRow[]) {
   const sent = rows.reduce((sum, row) => sum + row.sent, 0);
@@ -79,8 +79,8 @@ export function turnoverSliceVersion(store: Exclude<TurnoverStoreId, 'all'>, mon
   // Older July slices for Jardins/JK may start at the first proposal date rather than June 1.
   // Refresh only that month; other months already cover their full calendar range.
   if (store !== 'escritorio' && month === '2026-07') return 3;
-  // Escritório includes additional Dizy order statuses.
-  return store === 'escritorio' ? 3 : 2;
+  // Re-read old Dizy slices that began on the first proposal date rather than January 1.
+  return store === 'escritorio' ? 4 : 2;
 }
 
 export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, month: string, forceRefresh = false) {
@@ -89,16 +89,11 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
     const cached = await readPersistentCache<CachedSalesSlice>(key);
     if (cached?.version === turnoverSliceVersion(store, month)) return cached;
   }
-  const legacy = store === 'escritorio' ? await getShipments() : null;
-  const firstShipment = legacy?.shipments.length
-    ? new Date(Math.min(...legacy.shipments.map((item) => item.date.getTime())))
-    : INVENTORY_START;
   const [year, monthNumber] = month.split('-').map(Number);
-  const firstDay = monthKey(firstShipment) === month ? firstShipment.getDate() : 1;
   const lastDay = new Date(year, monthNumber, 0).getDate();
-  const start = `${String(firstDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
+  const start = `01/${String(monthNumber).padStart(2, '0')}/${year}`;
   const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
-  const result = await getSoldItemEventsForPeriod(store, `${month}:${firstDay}`, start, end);
+  const result = await getSoldItemEventsForPeriod(store, `${month}:1`, start, end);
   const slice: CachedSalesSlice = {
     version: turnoverSliceVersion(store, month),
     events: result.events.map((event) => ({ ...event, date: event.date.toISOString() })),
@@ -113,11 +108,10 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   const stores = (['jardins', 'escritorio', 'jk'] as const).filter(
     (store) => storeFilter === 'all' || store === storeFilter,
   );
-  const [inventory, legacy, costResult] = await Promise.all([
+  const [inventory, costResult] = await Promise.all([
     stores.some((store) => store !== 'escritorio')
       ? getStoreInventory()
       : Promise.resolve({ items: [] as StoreInventoryItem[], updatedAt: '', stale: false }),
-    stores.includes('escritorio') ? getShipments() : Promise.resolve(null),
     getProductCosts().then((result) => ({ ...result, warning: '' })).catch((error) => ({
       costs: new Map<string, number>(),
       updatedAt: '',
@@ -125,10 +119,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     })),
   ]);
   const shipments = inventory.items.filter((item) => storeFilter === 'all' || item.store === storeFilter);
-  const officeStart = legacy?.shipments.length
-    ? new Date(Math.min(...legacy.shipments.map((item) => item.date.getTime())))
-    : INVENTORY_START;
-  const slices = await Promise.all(stores.flatMap((store) => monthsBetween(store === 'escritorio' ? officeStart : INVENTORY_START, new Date()).map(async (month) => ({
+  const slices = await Promise.all(stores.flatMap((store) => monthsBetween(SALES_START, new Date()).map(async (month) => ({
     store,
     month,
     cached: await readPersistentCache<CachedSalesSlice>(`turnover-events:${store}:${month}`),
