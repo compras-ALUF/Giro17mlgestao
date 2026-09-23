@@ -87,12 +87,16 @@ export function SalesDashboard() {
   const [stockByProduct, setStockByProduct] = useState<Record<string, number>>({});
   const [stockLoading, setStockLoading] = useState(false);
   const stockCache = useRef(new Map<string, Record<string, number>>());
+  const salesRequestId = useRef(0);
+  const appliedFilters = useRef<{ month: string; store: StoreId; collection: CollectionId } | null>(null);
   const months = useMemo(monthOptions, []);
 
-  const loadSales = useCallback(async (filters: { month: string; store: StoreId; collection: CollectionId }) => {
+  const loadSales = useCallback(async (filters: { month: string; store: StoreId; collection: CollectionId }, force = false) => {
+    const requestId = ++salesRequestId.current;
     setLoading(true); setError(null);
     try {
       const query = new URLSearchParams(filters);
+      if (force) query.set('refresh', '1');
       const response = await fetch(`/api/sales?${query}`, { cache: 'no-store' });
       const payload = await response.json();
       if (!response.ok) throw new Error(
@@ -100,14 +104,32 @@ export function SalesDashboard() {
           ? payload.error
           : 'Não foi possível atualizar os dados.',
       );
-      setData(payload as SalesResponse);
-      setAppliedStore(filters.store);
+      if (requestId === salesRequestId.current) {
+        setData(payload as SalesResponse);
+        setAppliedStore(filters.store);
+        appliedFilters.current = { ...filters };
+      }
+      if (response.headers.get('x-sales-stale') === '1') {
+        const refreshQuery = new URLSearchParams(filters);
+        refreshQuery.set('refresh', '1');
+        refreshQuery.set('background', '1');
+        void fetch(`/api/sales?${refreshQuery}`, { cache: 'no-store' })
+          .then(async (fresh) => {
+            if (!fresh.ok || requestId !== salesRequestId.current) return;
+            const updated = await fresh.json() as SalesResponse;
+            if (updated.warnings?.length) return;
+            setData(updated);
+          })
+          .catch(() => undefined);
+      }
       return payload as SalesResponse;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível atualizar os dados.');
-      setData(null);
+      if (requestId === salesRequestId.current) {
+        setError(caught instanceof Error ? caught.message : 'Não foi possível atualizar os dados.');
+        setData(null);
+      }
       throw caught;
-    } finally { setLoading(false); }
+    } finally { if (requestId === salesRequestId.current) setLoading(false); }
   }, []);
 
   useEffect(() => {
@@ -234,7 +256,11 @@ export function SalesDashboard() {
             <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><CalendarDays className="size-3.5" /> Mês</span><NativeSelect className="w-full" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Filtrar por mês">{months.map((option) => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}</NativeSelect></label>
             <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Store className="size-3.5" /> Loja</span><NativeSelect className="w-full" value={store} onChange={(event) => setStore(event.target.value as StoreId)} aria-label="Filtrar por loja"><NativeSelectOption value="all">Todas as lojas</NativeSelectOption><NativeSelectOption value="jardins">Jardins</NativeSelectOption><NativeSelectOption value="escritorio">E-commerce</NativeSelectOption><NativeSelectOption value="jk">JK</NativeSelectOption></NativeSelect></label>
             <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><PackageCheck className="size-3.5" /> Coleção</span><NativeSelect className="w-full" value={collection} onChange={(event) => setCollection(event.target.value as CollectionId)} aria-label="Filtrar por coleção"><NativeSelectOption value="all">Sem filtro</NativeSelectOption><NativeSelectOption value="17">Coleção 17</NativeSelectOption></NativeSelect></label>
-            <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => void loadSales({ month, store, collection }).catch(() => undefined)} disabled={loading} aria-label="Atualizar vendas"><RefreshCw className={loading ? 'animate-spin' : ''} /> Aplicar filtros</Button>
+            <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => {
+              const next = { month, store, collection };
+              const sameFilters = appliedFilters.current?.month === month && appliedFilters.current.store === store && appliedFilters.current.collection === collection;
+              void loadSales(next, sameFilters).catch(() => undefined);
+            }} disabled={loading} aria-label="Atualizar vendas"><RefreshCw className={loading ? 'animate-spin' : ''} /> Aplicar filtros</Button>
           </div>
         </section>
 

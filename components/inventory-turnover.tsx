@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Boxes,
   Clock3,
@@ -954,6 +954,8 @@ export function InventoryTurnover({
   const [search, setSearch] = useState('');
   const [data, setData] = useState<TurnoverResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [commercialActions, setCommercialActions] = useState<
@@ -985,9 +987,13 @@ export function InventoryTurnover({
         let result = payload as TurnoverResponse;
         setData(result);
         setLoaded(true);
+        // The saved snapshot is usable now; syncing older periods must not keep the dashboard in skeletons.
+        setLoading(false);
         const pending = forceRefresh
           ? result.syncPlan || []
           : result.pendingSyncs || [];
+        syncingRef.current = pending.length > 0;
+        setSyncing(pending.length > 0);
         const failedStores = new Set<string>();
         for (const slice of pending) {
           if (failedStores.has(slice.store)) continue;
@@ -1021,6 +1027,8 @@ export function InventoryTurnover({
             : 'Não foi possível atualizar o giro de estoque.',
         );
       } finally {
+        syncingRef.current = false;
+        setSyncing(false);
         setLoading(false);
       }
     },
@@ -1038,7 +1046,7 @@ export function InventoryTurnover({
     let stopped = false;
     let refreshing = false;
     const timer = window.setInterval(async () => {
-      if (refreshing) return;
+      if (refreshing || syncingRef.current) return;
       refreshing = true;
       try {
         const response = await fetch(`/api/turnover?store=${store}`, { cache: 'no-store' });
@@ -1404,7 +1412,7 @@ export function InventoryTurnover({
           <Button
             className="mt-auto h-8 bg-[#171817] px-3 text-white"
             onClick={() => void load(store, true)}
-            disabled={loading}
+            disabled={loading || syncing}
           >
             <RefreshCw className={loading ? 'animate-spin' : ''} /> Atualizar
           </Button>

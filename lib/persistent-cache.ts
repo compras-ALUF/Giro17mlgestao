@@ -33,6 +33,22 @@ export async function writePersistentCache(key: string, value: unknown) {
   }
 }
 
+export async function acquireCacheRefreshLease(key: string, durationMs: number) {
+  try {
+    const db = database();
+    if (!db) return false;
+    const now = Date.now();
+    const result = await db.prepare(`
+      INSERT INTO api_cache (key, payload, updated_at) VALUES (?, '', ?)
+      ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at
+      WHERE api_cache.updated_at < ?
+    `).bind(`refresh-lease:${key}`, now, now - durationMs).run();
+    return (result.meta?.changes || 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function writePersistentCacheRequired(key: string, value: unknown) {
   const db = database();
   if (!db) throw new Error('O armazenamento seguro da integração está indisponível.');
