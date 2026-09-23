@@ -47,7 +47,7 @@ type TinyEnvelope = {
 
 const STORE_CONFIG = {
   jardins: { label: 'Jardins', env: 'TINY_TOKEN_JARDINS' },
-  escritorio: { label: 'Escritório', env: 'TINY_TOKEN_ESCRITORIO' },
+  escritorio: { label: 'E-commerce', env: 'TINY_TOKEN_ESCRITORIO' },
   jk: { label: 'JK', env: 'TINY_TOKEN_JK' },
 } as const;
 

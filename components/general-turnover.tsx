@@ -153,7 +153,7 @@ export function GeneralTurnover({ active }: { active: boolean }) {
             <NativeSelectOption value="all">Todas as lojas</NativeSelectOption>
             <NativeSelectOption value="jardins">Jardins</NativeSelectOption>
             <NativeSelectOption value="jk">JK</NativeSelectOption>
-            <NativeSelectOption value="escritorio">Escritório</NativeSelectOption>
+            <NativeSelectOption value="escritorio">E-commerce</NativeSelectOption>
           </NativeSelect>
         </label>
         <label className="space-y-1.5 text-sm font-medium text-[#656860]">
@@ -203,7 +203,7 @@ export function GeneralTurnover({ active }: { active: boolean }) {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[980px] text-left text-sm">
             <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]"><tr>
-              <th className="px-5 py-4">Produto</th><th className="px-4 py-4">Coleção</th><th className="px-4 py-4 text-right">Entradas − saídas</th><th className="px-4 py-4 text-right">Vendidas no período</th><th className="px-4 py-4 text-right">Estoque atual</th><th className="px-4 py-4 text-right">Giro do período</th><th className="px-5 py-4 text-right">Faturamento</th>
+              <th className="px-5 py-4">Produto</th><th className="px-4 py-4">Coleção</th><th className="px-4 py-4 text-right">Saldo</th><th className="px-4 py-4 text-right">Vendidas no período</th><th className="px-4 py-4 text-right">Estoque atual</th><th className="px-4 py-4 text-right">Giro do período</th><th className="px-5 py-4 text-right">Faturamento</th>
             </tr></thead>
             <tbody className="divide-y divide-[#ecece6]">
               {data?.rows.length ? data.rows.map((row) => (

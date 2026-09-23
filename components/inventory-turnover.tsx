@@ -134,7 +134,7 @@ function csvNumber(value: number | null, fractionDigits = 0) {
 
 function downloadTurnoverCsv(rows: TurnoverRow[], store: TurnoverStoreId) {
   const headers = [
-    'Produto', 'Cor', 'Entrada', 'Entradas - saídas', 'Peças vendidas',
+    'Produto', 'Cor', 'Entrada', 'Saldo', 'Peças vendidas',
     'Estoque atual', 'Taxa de giro (%)', 'Dias em estoque',
     'Faturamento líquido (R$)', 'CMV (R$)', 'Lucro bruto (R$)',
     'Margem bruta (%)',
@@ -836,7 +836,7 @@ function InventoryRowsTable({
                         </div>
                         <div>
                           <p className="text-[10px] uppercase text-[#8a8d85]">
-                            Entradas − saídas
+                            Saldo
                           </p>
                           <p className="mt-1 font-semibold">
                             {row.inventoryTracked ? decimal.format(row.sent) : '—'}
@@ -1302,7 +1302,7 @@ export function InventoryTurnover({
           </h1>
           <p className="mt-4 max-w-2xl text-sm leading-6 text-[#666a62]">
             Jardins e JK usam entradas e saídas da planilha Google Sheets;
-            as vendas vêm do Tiny desde 01/06/2026. O Escritório considera
+            as vendas vêm do Tiny desde 01/06/2026. O E-commerce considera
             somente vendas DizyCommerce nos status configurados.
           </p>
         </div>
@@ -1326,7 +1326,7 @@ export function InventoryTurnover({
             >
               <NativeSelectOption value="all">Todas as lojas</NativeSelectOption>
               <NativeSelectOption value="jardins">Jardins</NativeSelectOption>
-              <NativeSelectOption value="escritorio">Escritório</NativeSelectOption>
+              <NativeSelectOption value="escritorio">E-commerce</NativeSelectOption>
               <NativeSelectOption value="jk">JK</NativeSelectOption>
             </NativeSelect>
           </label>
@@ -1407,11 +1407,11 @@ export function InventoryTurnover({
         aria-label="Resumo do giro de estoque"
       >
         <SummaryCard
-          label="Entradas − saídas"
+          label="Saldo"
           value={salesOnlyStore ? '—' : integer.format(summary?.sent || 0)}
           detail={
             salesOnlyStore
-              ? 'Não calculado para o Escritório'
+              ? 'Não calculado para o E-commerce'
               : periodActive
               ? 'Produtos com ações neste período'
               : searchActive

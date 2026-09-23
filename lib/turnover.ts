@@ -6,7 +6,7 @@ import { readPersistentCache, writePersistentCache } from './persistent-cache';
 import { getProductCosts, resolveProductCost } from './product-costs';
 import type { SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
-const STORE_LABELS = { jardins: 'Jardins', escritorio: 'Escritório', jk: 'JK' } as const;
+const STORE_LABELS = { jardins: 'Jardins', escritorio: 'E-commerce', jk: 'JK' } as const;
 
 function summarizeRows(rows: TurnoverRow[]) {
   const sent = rows.reduce((sum, row) => sum + row.sent, 0);
