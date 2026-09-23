@@ -166,18 +166,16 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     saleGroups.set(key, [...(saleGroups.get(key) || []), item]);
   }
 
-  // A sale without a matching sheet line still counts: its entry/exit base is zero.
-  const rowKeys = new Set([...shipmentGroups.keys(), ...saleGroups.keys()]);
-  let unmatchedSalesRows = 0;
+  const rowKeys = new Set(shipmentGroups.keys());
+  for (const [key, sales] of saleGroups) {
+    if (sales[0]?.store === 'escritorio') rowKeys.add(key);
+  }
 
   const rows: TurnoverRow[] = [...rowKeys].map((key) => {
     const group = shipmentGroups.get(key);
     const sales = saleGroups.get(key) || [];
     if (!group) {
       const firstSale = sales[0];
-      const store = firstSale.store;
-      const inventoryTracked = store !== 'escritorio';
-      if (inventoryTracked) unmatchedSalesRows += 1;
       const identity = collection17ProductIdentity(firstSale.productKey);
       const product = identity?.product || displayProductName(firstSale.productKey);
       const color = identity?.color || 'Sem cor';
@@ -195,19 +193,19 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
         product,
         baseProduct: product,
         color,
-        store,
-        storeLabel: STORE_LABELS[store],
-        inventoryTracked,
+        store: 'escritorio',
+        storeLabel: STORE_LABELS.escritorio,
+        inventoryTracked: false,
         sent: 0,
         sold,
-        currentStock: inventoryTracked ? -sold : 0,
+        currentStock: 0,
         turnoverRate: 0,
         averageDays: null,
         salesByDate,
         weightedDaysByDate: {},
         netRevenue,
         cmv,
-        inventoryCost: inventoryTracked && unitCost != null ? 0 : null,
+        inventoryCost: null,
         grossProfit,
         grossMargin: netRevenue && grossProfit != null ? (grossProfit / netRevenue) * 100 : null,
         grossProfitPerDay: null,
@@ -248,7 +246,6 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   }).sort((a, b) => b.turnoverRate - a.turnoverRate || b.sold - a.sold || a.product.localeCompare(b.product, 'pt-BR'));
 
   const negativeStockRows = rows.filter((row) => row.inventoryTracked && row.currentStock < 0).length;
-  if (unmatchedSalesRows) warnings.push(`${unmatchedSalesRows} produto(s) vendidos no Tiny não foram encontrados na planilha de Jardins/JK; a base de entrada e saída foi considerada zero.`);
   if (negativeStockRows) warnings.push(`${negativeStockRows} produto(s) ficaram com estoque negativo pela fórmula entradas − saídas − vendas; confira os lançamentos da planilha e do Tiny.`);
 
   const response: TurnoverResponse = {
