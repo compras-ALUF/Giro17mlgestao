@@ -1,4 +1,5 @@
 import { isCollection17Product, normalizeProductName } from './collection-17';
+import { readPersistentCache, writePersistentCacheStrict } from './persistent-cache';
 import type {
   CollectionId,
   ProductSale,
@@ -371,7 +372,11 @@ export async function getSoldItemEventsForPeriod(
   if (!token) throw new Error(`A integração da loja ${config.label} ainda não foi configurada.`);
   const result = await loadStoreOrders(store, periodKey, token, start, end);
   if (result.stale) warnings.push(`${config.label}: usando a última atualização salva para ${periodKey}`);
-  const events = result.orders.flatMap((order) => {
+  return { events: soldEventsFromOrders(store, result.orders), warnings };
+}
+
+function soldEventsFromOrders(store: Exclude<TurnoverStoreId, 'all'>, orders: TinyOrder[]): SoldItemEvent[] {
+  return orders.flatMap((order) => {
     const [day, orderMonth, orderYear] = String(order.data_pedido || '').split('/').map(Number);
     const date = new Date(orderYear, orderMonth - 1, day);
     if (!day || !orderMonth || !orderYear || Number.isNaN(date.getTime())) return [];
@@ -388,5 +393,44 @@ export async function getSoldItemEventsForPeriod(
       } satisfies SoldItemEvent];
       });
   });
-  return { events, warnings };
+}
+
+type TurnoverProgress = {
+  version: number;
+  orders: TinyOrderSummary[];
+  nextIndex: number;
+  events: Array<Omit<SoldItemEvent, 'date'> & { date: string }>;
+};
+
+// A bounded batch keeps each Worker request short and saves progress between requests.
+export async function getSoldItemEventsChunk(
+  store: Exclude<TurnoverStoreId, 'all'>,
+  month: string,
+  start: string,
+  end: string,
+  version: number,
+) {
+  const config = STORE_CONFIG[store];
+  const token = env(config.env);
+  if (!token) throw new Error(`A integração da loja ${config.label} ainda não foi configurada.`);
+  const progressKey = `turnover-progress:${store}:${month}`;
+  let progress = await readPersistentCache<TurnoverProgress>(progressKey);
+  if (!progress || progress.version !== version) {
+    const orders = await listOrders(store, token, start, end);
+    progress = { version, orders, nextIndex: 0, events: [] };
+    await writePersistentCacheStrict(progressKey, progress);
+  }
+  const batch = progress.orders.slice(progress.nextIndex, progress.nextIndex + 5);
+  const details = await getOrderDetails(token, batch);
+  const eligible = store === 'escritorio' ? details.filter(isDizyCommerceOrder) : details;
+  progress.events.push(...soldEventsFromOrders(store, eligible).map((event) => ({ ...event, date: event.date.toISOString() })));
+  progress.nextIndex += batch.length;
+  await writePersistentCacheStrict(progressKey, progress);
+  return {
+    complete: progress.nextIndex >= progress.orders.length,
+    events: progress.events,
+    processed: progress.nextIndex,
+    total: progress.orders.length,
+    warnings: [] as string[],
+  };
 }

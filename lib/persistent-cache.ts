@@ -33,6 +33,20 @@ export async function writePersistentCache(key: string, value: unknown) {
   }
 }
 
+export async function writePersistentCacheStrict(key: string, value: unknown) {
+  const db = database();
+  if (!db) throw new Error('Armazenamento da atualização indisponível.');
+  try {
+    await db.prepare(`
+      INSERT INTO api_cache (key, payload, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `).bind(key, JSON.stringify(value), Date.now()).run();
+  } catch {
+    throw new Error('Não foi possível salvar o progresso da atualização.');
+  }
+}
+
 export async function acquireCacheRefreshLease(key: string, durationMs: number) {
   try {
     const db = database();

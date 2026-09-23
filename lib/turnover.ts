@@ -1,7 +1,7 @@
 import { getStoreInventory, type StoreInventoryItem } from './store-inventory';
-import { displayProductName, getSoldItemEventsForPeriod } from './tiny';
+import { displayProductName, getSoldItemEventsChunk } from './tiny';
 import { collection17ProductIdentity, normalizeProductName } from './collection-17';
-import { readPersistentCache, writePersistentCache } from './persistent-cache';
+import { readPersistentCache, writePersistentCacheStrict } from './persistent-cache';
 import { getProductCosts, resolveProductCost } from './product-costs';
 import type { SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
@@ -87,21 +87,23 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
   const key = `turnover-events:${store}:${month}`;
   if (!forceRefresh) {
     const cached = await readPersistentCache<CachedSalesSlice>(key);
-    if (cached?.version === turnoverSliceVersion(store, month)) return cached;
+    if (cached?.version === turnoverSliceVersion(store, month)) return { ...cached, complete: true };
   }
   const [year, monthNumber] = month.split('-').map(Number);
   const lastDay = new Date(year, monthNumber, 0).getDate();
   const start = `01/${String(monthNumber).padStart(2, '0')}/${year}`;
   const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
-  const result = await getSoldItemEventsForPeriod(store, `${month}:1`, start, end);
+  const result = await getSoldItemEventsChunk(store, month, start, end, turnoverSliceVersion(store, month));
+  if (!result.complete) return { complete: false, processed: result.processed, total: result.total };
   const slice: CachedSalesSlice = {
     version: turnoverSliceVersion(store, month),
-    events: result.events.map((event) => ({ ...event, date: event.date.toISOString() })),
+    events: result.events,
     warnings: result.warnings,
     updatedAt: new Date().toISOString(),
   };
-  await writePersistentCache(key, slice);
-  return slice;
+  await writePersistentCacheStrict(key, slice);
+  await writePersistentCacheStrict(`turnover-progress:${store}:${month}`, null);
+  return { ...slice, complete: true, processed: result.processed, total: result.total };
 }
 
 export async function getTurnover(storeFilter: TurnoverStoreId): Promise<TurnoverResponse> {

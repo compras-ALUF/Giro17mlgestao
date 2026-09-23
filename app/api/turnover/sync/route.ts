@@ -14,7 +14,7 @@ export async function POST(request: Request) {
       payload.month as string,
       Boolean(payload.force),
     );
-    return Response.json({ updatedAt: result.updatedAt, warnings: result.warnings });
+    return Response.json(result);
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : 'Falha ao sincronizar o período.' }, { status: 500 });
   }

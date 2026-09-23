@@ -955,6 +955,8 @@ export function InventoryTurnover({
   const [data, setData] = useState<TurnoverResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncProgress, setSyncProgress] = useState<string | null>(null);
   const syncingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -971,6 +973,7 @@ export function InventoryTurnover({
     async (nextStore: TurnoverStoreId, forceRefresh = false) => {
       setLoading(true);
       setError(null);
+      setSyncError(null);
       try {
         const response = await fetch(`/api/turnover?store=${nextStore}`, {
           cache: 'no-store',
@@ -989,8 +992,10 @@ export function InventoryTurnover({
         setLoaded(true);
         // The saved snapshot is usable now; syncing older periods must not keep the dashboard in skeletons.
         setLoading(false);
+        const currentMonth = new Date().toISOString().slice(0, 7);
         const pending = forceRefresh
-          ? result.syncPlan || []
+          ? (result.syncPlan || []).filter((slice) => slice.month === currentMonth ||
+              (result.pendingSyncs || []).some((missing) => missing.store === slice.store && missing.month === slice.month))
           : result.pendingSyncs || [];
         syncingRef.current = pending.length > 0;
         setSyncing(pending.length > 0);
@@ -998,15 +1003,23 @@ export function InventoryTurnover({
         for (const slice of pending) {
           if (failedStores.has(slice.store)) continue;
           try {
+            let complete = false;
+            while (!complete) {
             const syncResponse = await fetch('/api/turnover/sync', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ ...slice, force: forceRefresh }),
             });
             if (!syncResponse.ok) {
+              const failure = await syncResponse.json().catch(() => ({})) as { error?: string };
+              setSyncError(`${slice.store} ${slice.month}: ${failure.error || `HTTP ${syncResponse.status}`}`);
               failedStores.add(slice.store);
-              continue;
+              break;
             }
+            const progress = await syncResponse.json() as { complete: boolean; processed?: number; total?: number };
+            complete = progress.complete;
+            setSyncProgress(`${slice.store} ${slice.month}: ${progress.processed ?? 0}/${progress.total ?? 0} pedidos`);
+            if (!complete) continue;
             const refreshed = await fetch(`/api/turnover?store=${nextStore}`, {
               cache: 'no-store',
             });
@@ -1014,7 +1027,9 @@ export function InventoryTurnover({
               result = (await refreshed.json()) as TurnoverResponse;
               setData(result);
             }
-          } catch {
+            }
+          } catch (caught) {
+            setSyncError(`${slice.store} ${slice.month}: ${caught instanceof Error ? caught.message : 'falha de conexão'}`);
             failedStores.add(slice.store);
           }
         }
@@ -1029,6 +1044,7 @@ export function InventoryTurnover({
       } finally {
         syncingRef.current = false;
         setSyncing(false);
+        setSyncProgress(null);
         setLoading(false);
       }
     },
@@ -1326,11 +1342,9 @@ export function InventoryTurnover({
   const searchActive = Boolean(search.trim()) || columnFiltersActive;
   const salesOnlyStore = store === 'escritorio';
   const periodActive = commercialMode && activeCommercialPeriod !== 'all';
-  const financialsPending =
-    !commercialMode && Boolean(data?.pendingSyncs?.length);
-  const stockPending = !commercialMode && Boolean(data?.pendingSyncs?.some(
-    (slice) => slice.store === 'jardins' || slice.store === 'jk',
-  ));
+  // Saved months remain visible, explicitly marked as partial until backfill finishes.
+  const financialsPending = false;
+  const stockPending = false;
   return (
     <div className="mx-auto max-w-[1480px] px-5 py-7 lg:px-10 lg:py-9">
       <section className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
@@ -1433,15 +1447,20 @@ export function InventoryTurnover({
       ) : null}
       {data?.pendingSyncs?.length ? (
         <div className="mt-6 rounded-2xl border border-[#b8d2e8] bg-[#f0f8ff] px-4 py-3 text-sm text-[#285777]">
-          Atualização das vendas do Tiny em andamento: {data.pendingSyncs.length}{' '}
+          Dados parciais — atualização das vendas do Tiny: {data.pendingSyncs.length}{' '}
           {data.pendingSyncs.length === 1
             ? 'período restante'
             : 'períodos restantes'}
-          . Os resultados concluídos já foram salvos.
+          . Os números abaixo incluem apenas os períodos concluídos. {syncProgress || ''}
         </div>
       ) : data?.warnings?.length ? (
         <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">
           Atenção aos dados: {data.warnings.join(' • ')}
+        </div>
+      ) : null}
+      {syncError ? (
+        <div role="alert" className="mt-3 rounded-2xl border border-[#e6b7b2] bg-[#fff3f1] px-4 py-3 text-sm text-[#8c2f28]">
+          A atualização foi interrompida em {syncError}. O progresso salvo será retomado na próxima tentativa.
         </div>
       ) : null}
 
