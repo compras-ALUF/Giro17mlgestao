@@ -51,7 +51,11 @@ const STORE_CONFIG = {
   jk: { label: 'JK', env: 'TINY_TOKEN_JK' },
 } as const;
 
-const ALLOWED_SITUATIONS = ['aprovado', 'faturado'] as const;
+const STORE_SITUATIONS = {
+  jardins: ['aprovado', 'faturado'],
+  escritorio: ['aprovado', 'preparando_envio', 'faturado', 'pronto_envio', 'enviado', 'entregue'],
+  jk: ['aprovado', 'faturado'],
+} as const;
 const SIZE_SCALE = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
 const MINUTE_MS = 60_000;
 const DEFAULT_API_LIMIT = 20;
@@ -110,9 +114,9 @@ async function tinyRequest<T extends TinyEnvelope>(endpoint: string, token: stri
   return request;
 }
 
-async function listOrders(token: string, start: string, end: string) {
+async function listOrders(store: Exclude<StoreId, 'all'>, token: string, start: string, end: string) {
   const byId = new Map<string, TinyOrderSummary>();
-  for (const situation of ALLOWED_SITUATIONS) {
+  for (const situation of STORE_SITUATIONS[store]) {
     let page = 1;
     let totalPages = 1;
     do {
@@ -168,7 +172,7 @@ async function loadStoreOrders(
   let pending = inFlightLoads.get(key);
   if (!pending) {
     pending = (async () => {
-      const orders = await listOrders(token, start, end);
+      const orders = await listOrders(store, token, start, end);
       const details = await getOrderDetails(token, orders);
       const storeOrders = store === 'escritorio' ? details.filter(isDizyCommerceOrder) : details;
       orderCache.set(key, { orders: storeOrders, expiresAt: Date.now() + cacheDuration(month) });

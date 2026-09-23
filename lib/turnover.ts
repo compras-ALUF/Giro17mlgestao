@@ -91,11 +91,16 @@ type CachedSalesSlice = {
   updatedAt: string;
 };
 
+export function turnoverSliceVersion(store: Exclude<TurnoverStoreId, 'all'>) {
+  // Escritório now includes additional Dizy order statuses; older sales slices must be reloaded.
+  return store === 'escritorio' ? 3 : 2;
+}
+
 export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, month: string, forceRefresh = false) {
   const key = `turnover-events:${store}:${month}`;
   if (!forceRefresh) {
     const cached = await readPersistentCache<CachedSalesSlice>(key);
-    if (cached?.version === 2) return cached;
+    if (cached?.version === turnoverSliceVersion(store)) return cached;
   }
   const sheet = await getShipments();
   const storeShipments = sheet.shipments.filter((item) => item.store === store);
@@ -108,7 +113,7 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
   const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
   const result = await getSoldItemEventsForPeriod(store, `${month}:${firstDay}`, start, end);
   const slice: CachedSalesSlice = {
-    version: 2,
+    version: turnoverSliceVersion(store),
     events: result.events.map((event) => ({ ...event, date: event.date.toISOString() })),
     warnings: result.warnings,
     updatedAt: new Date().toISOString(),
@@ -141,15 +146,15 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     cached: await readPersistentCache<CachedSalesSlice>(`turnover-events:${store}:${month}`),
   }))));
   const pendingSyncs = slices
-    .filter((slice) => slice.cached?.version !== 2)
+    .filter((slice) => slice.cached?.version !== turnoverSliceVersion(slice.store))
     .map(({ store, month }) => ({ store, month }))
     .sort((a, b) => b.month.localeCompare(a.month));
-  const events: SoldItemEvent[] = slices.flatMap((slice) => (slice.cached?.events || []).map((event) => ({
+  const events: SoldItemEvent[] = slices.flatMap((slice) => (slice.cached?.version === turnoverSliceVersion(slice.store) ? slice.cached.events : []).map((event) => ({
     ...event,
     date: new Date(event.date),
   })));
   const warnings = [
-    ...slices.flatMap((slice) => slice.cached?.warnings || []),
+    ...slices.flatMap((slice) => slice.cached?.version === turnoverSliceVersion(slice.store) ? slice.cached.warnings || [] : []),
     ...(costResult.warning ? [costResult.warning] : []),
   ];
 

@@ -1,7 +1,7 @@
 import { collection17ProductIdentity, isCollection17Product, normalizeProductName } from './collection-17';
 import { displayProductName } from './tiny';
 import { readPersistentCache } from './persistent-cache';
-import { getTurnover } from './turnover';
+import { getTurnover, turnoverSliceVersion } from './turnover';
 import type { SoldItemEvent, TurnoverStoreId } from './turnover-types';
 
 type Store = Exclude<TurnoverStoreId, 'all'>;
@@ -72,7 +72,7 @@ export async function getGeneralTurnover(
     cached: await readPersistentCache<CachedSalesSlice>(`turnover-events:${store}:${month}`),
   })));
   const pending = new Map<string, { store: Store; month: string }>();
-  for (const slice of [...(inventory.pendingSyncs || []), ...slices.filter((slice) => slice.cached?.version !== 2)]) {
+  for (const slice of [...(inventory.pendingSyncs || []), ...slices.filter((slice) => slice.cached?.version !== turnoverSliceVersion(slice.store))]) {
     pending.set(`${slice.store}|${slice.month}`, { store: slice.store, month: slice.month });
   }
 
@@ -98,7 +98,7 @@ export async function getGeneralTurnover(
 
   const warnings = [...(inventory.warnings || [])];
   for (const slice of slices) {
-    if (slice.cached?.version !== 2) continue;
+    if (slice.cached?.version !== turnoverSliceVersion(slice.store)) continue;
     warnings.push(...(slice.cached.warnings || []));
     for (const event of slice.cached.events) {
       const saleDate = event.date.slice(0, 10);
