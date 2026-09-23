@@ -312,6 +312,7 @@ function InventoryRowsTable({
   commercialMode,
   showCommercialCmv = false,
   financialsPending,
+  stockPending = false,
   commercialActions,
   updateCommercialAction,
   updateCommercialEndDate,
@@ -332,6 +333,7 @@ function InventoryRowsTable({
   commercialMode: boolean;
   showCommercialCmv?: boolean;
   financialsPending: boolean;
+  stockPending?: boolean;
   commercialActions: Record<string, CommercialAction>;
   updateCommercialAction: (key: string, action: string) => void;
   updateCommercialEndDate: (key: string, endedAt: string) => void;
@@ -823,7 +825,7 @@ function InventoryRowsTable({
                             Recebido
                           </p>
                           <p className="mt-1 font-semibold">
-                            {row.inventoryTracked ? decimal.format(row.currentStock) : '—'}
+                            {stockPending ? '…' : row.inventoryTracked ? decimal.format(row.currentStock) : '—'}
                           </p>
                         </div>
                         <div>
@@ -986,19 +988,28 @@ export function InventoryTurnover({
         const pending = forceRefresh
           ? result.syncPlan || []
           : result.pendingSyncs || [];
+        const failedStores = new Set<string>();
         for (const slice of pending) {
-          const syncResponse = await fetch('/api/turnover/sync', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ...slice, force: forceRefresh }),
-          });
-          if (!syncResponse.ok) continue;
-          const refreshed = await fetch(`/api/turnover?store=${nextStore}`, {
-            cache: 'no-store',
-          });
-          if (refreshed.ok) {
-            result = (await refreshed.json()) as TurnoverResponse;
-            setData(result);
+          if (failedStores.has(slice.store)) continue;
+          try {
+            const syncResponse = await fetch('/api/turnover/sync', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ ...slice, force: forceRefresh }),
+            });
+            if (!syncResponse.ok) {
+              failedStores.add(slice.store);
+              continue;
+            }
+            const refreshed = await fetch(`/api/turnover?store=${nextStore}`, {
+              cache: 'no-store',
+            });
+            if (refreshed.ok) {
+              result = (await refreshed.json()) as TurnoverResponse;
+              setData(result);
+            }
+          } catch {
+            failedStores.add(slice.store);
           }
         }
       } catch (caught) {
@@ -1032,8 +1043,28 @@ export function InventoryTurnover({
       try {
         const response = await fetch(`/api/turnover?store=${store}`, { cache: 'no-store' });
         if (response.ok) {
-          const result = await response.json() as TurnoverResponse;
+          let result = await response.json() as TurnoverResponse;
           if (!stopped) setData(result);
+          const retriedStores = new Set<string>();
+          for (const slice of result.pendingSyncs || []) {
+            if (stopped || retriedStores.has(slice.store)) continue;
+            retriedStores.add(slice.store);
+            try {
+              const syncResponse = await fetch('/api/turnover/sync', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(slice),
+              });
+              if (!syncResponse.ok) continue;
+              const refreshed = await fetch(`/api/turnover?store=${store}`, { cache: 'no-store' });
+              if (refreshed.ok && !stopped) {
+                result = await refreshed.json() as TurnoverResponse;
+                setData(result);
+              }
+            } catch {
+              // A single failed period waits for the next three-minute retry.
+            }
+          }
         }
       } catch {
         // Keep the last successful view; the next interval will retry the sheet.
@@ -1289,6 +1320,9 @@ export function InventoryTurnover({
   const periodActive = commercialMode && activeCommercialPeriod !== 'all';
   const financialsPending =
     !commercialMode && Boolean(data?.pendingSyncs?.length);
+  const stockPending = !commercialMode && Boolean(data?.pendingSyncs?.some(
+    (slice) => slice.store === 'jardins' || slice.store === 'jk',
+  ));
   return (
     <div className="mx-auto max-w-[1480px] px-5 py-7 lg:px-10 lg:py-9">
       <section className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
@@ -1390,7 +1424,7 @@ export function InventoryTurnover({
       ) : null}
       {data?.pendingSyncs?.length ? (
         <div className="mt-6 rounded-2xl border border-[#b8d2e8] bg-[#f0f8ff] px-4 py-3 text-sm text-[#285777]">
-          Atualização financeira em andamento: {data.pendingSyncs.length}{' '}
+          Atualização das vendas do Tiny em andamento: {data.pendingSyncs.length}{' '}
           {data.pendingSyncs.length === 1
             ? 'período restante'
             : 'períodos restantes'}
@@ -1424,7 +1458,7 @@ export function InventoryTurnover({
         />
         <SummaryCard
           label="Peças vendidas"
-          value={integer.format(summary?.sold || 0)}
+          value={stockPending ? '…' : integer.format(summary?.sold || 0)}
           detail={
             commercialMode
               ? periodActive
@@ -1442,7 +1476,7 @@ export function InventoryTurnover({
         />
         <SummaryCard
           label="Estoque atual"
-          value={salesOnlyStore ? '—' : integer.format(summary?.currentStock || 0)}
+          value={salesOnlyStore ? '—' : stockPending ? '…' : integer.format(summary?.currentStock || 0)}
           detail={
             salesOnlyStore
               ? 'Não calculado a partir de propostas comerciais'
@@ -1457,7 +1491,7 @@ export function InventoryTurnover({
         />
         <SummaryCard
           label="Taxa de giro"
-          value={salesOnlyStore ? '—' : `${decimal.format(summary?.turnoverRate || 0)}%`}
+          value={salesOnlyStore ? '—' : stockPending ? '…' : `${decimal.format(summary?.turnoverRate || 0)}%`}
           detail={
             salesOnlyStore
               ? 'Sem estoque-base para calcular o giro'
@@ -1608,6 +1642,7 @@ export function InventoryTurnover({
           loading={loading && !data}
           commercialMode={false}
           financialsPending={financialsPending}
+          stockPending={stockPending}
           commercialActions={commercialActions}
           updateCommercialAction={updateCommercialAction}
           updateCommercialEndDate={updateCommercialEndDate}

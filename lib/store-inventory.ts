@@ -11,10 +11,7 @@ export type StoreInventoryItem = {
 };
 
 const SHEET_ID = '1dQoaCDX_hxEPFTunB3o6p7Cm_pHHSPUFKIUoRnaL9qw';
-const SHEETS = [
-  { store: 'jardins', gid: '2140921671' },
-  { store: 'jk', gid: '0' },
-] as const;
+const SHEET_GID = '2140921671';
 export const INVENTORY_START = new Date(2026, 5, 1);
 const CACHE_MS = 3 * 60_000;
 
@@ -26,37 +23,42 @@ function quantity(value: string) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-async function fetchStoreSheet(store: 'jardins' | 'jk', gid: string) {
-  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}`;
+async function fetchStoreSheet() {
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${SHEET_GID}`;
   const response = await fetch(url, { headers: { accept: 'text/csv' }, cache: 'no-store' });
-  if (!response.ok) throw new Error(`A aba ${store === 'jk' ? 'JK' : 'Jardins'} da planilha de estoque respondeu com HTTP ${response.status}.`);
+  if (!response.ok) throw new Error(`A aba LOJAS da planilha de estoque respondeu com HTTP ${response.status}.`);
   const rows = parseCsv(await response.text());
   const headers = rows[0]?.map(normalizeProductName) || [];
-  if (headers[1] !== 'PRODUTO' || headers[2] !== 'ENTRADAS' || headers[3] !== 'SAIDAS') {
-    throw new Error(`As colunas B, C e D da aba ${store === 'jk' ? 'JK' : 'Jardins'} não correspondem a Produto, Entradas e Saídas.`);
+  if (headers[0] !== 'LOJA' || headers[2] !== 'PRODUTO' || headers[3] !== 'ENTRADA' || headers[4] !== 'SAIDA') {
+    throw new Error('As colunas A, C, D e E da aba LOJAS não correspondem a Loja, Produto, Entrada e Saída.');
   }
 
   const items: StoreInventoryItem[] = [];
   for (const row of rows.slice(1)) {
-    const product = (row[1] || '').replace(/\s+/g, ' ').trim();
+    const storeName = normalizeProductName(row[0] || '');
+    if (storeName !== 'JARDINS' && storeName !== 'JK') continue;
+    const store = storeName === 'JARDINS' ? 'jardins' : 'jk';
+    const product = (row[2] || '').replace(/\s+/g, ' ').trim();
     if (!product) continue;
-    const entries = quantity(row[2] || '0');
-    const exits = quantity(row[3] || '0');
+    const entries = quantity(row[3] || '0');
+    const exits = quantity(row[4] || '0');
     if (entries == null || exits == null) {
-      throw new Error(`Há uma quantidade inválida na aba ${store === 'jk' ? 'JK' : 'Jardins'} para ${product}.`);
+      throw new Error(`Há uma quantidade inválida na aba LOJAS para ${product} (${storeName}).`);
     }
     items.push({ store, product, productKey: normalizeProductName(product), entries, exits, quantity: entries - exits });
   }
-  if (!items.length) throw new Error(`A aba ${store === 'jk' ? 'JK' : 'Jardins'} não contém produtos.`);
+  if (!items.some((item) => item.store === 'jardins') || !items.some((item) => item.store === 'jk')) {
+    throw new Error('A aba LOJAS precisa conter produtos de Jardins e JK.');
+  }
   return items;
 }
 
 export async function getStoreInventory() {
   if (cache && cache.expiresAt > Date.now()) return { items: cache.items, updatedAt: cache.updatedAt, stale: false };
   if (!inFlight) {
-    inFlight = Promise.all(SHEETS.map(({ store, gid }) => fetchStoreSheet(store, gid)))
-      .then((sheets) => {
-        const result = { items: sheets.flat(), updatedAt: new Date().toISOString() };
+    inFlight = fetchStoreSheet()
+      .then((items) => {
+        const result = { items, updatedAt: new Date().toISOString() };
         cache = { ...result, expiresAt: Date.now() + CACHE_MS };
         return { ...result, stale: false };
       })
