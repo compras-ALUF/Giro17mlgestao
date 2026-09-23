@@ -63,7 +63,7 @@ export default function TinyV3JardinsCheck() {
       <div className="space-y-2">
         <a className="text-sm underline" href="/">← Voltar ao Giro de Estoque</a>
         <h1 className="text-2xl font-semibold">Conexão Tiny Jardins</h1>
-        <p className="text-sm text-[#555a55]">Esta conexão V3 está disponível para diagnóstico, mas o Giro usa atualmente os envios da planilha Google Sheets. A falha desta conexão não bloqueia o Giro.</p>
+        <p className="text-sm text-[#555a55]">Esta conexão V3 está disponível para diagnóstico, mas o Giro usa atualmente as entradas e saídas da planilha Google Sheets. A falha desta conexão não bloqueia o Giro.</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -79,8 +79,8 @@ export default function TinyV3JardinsCheck() {
         <h2 className="text-lg font-semibold">{loading ? 'Testando conexão…' : synchronized ? 'Tiny sincronizado' : 'Tiny não sincronizado'}</h2>
         <p className="mt-1 text-sm">
           {synchronized
-            ? 'Depósitos, Produtos e lançamentos de Estoque responderam HTTP 200. O Giro continua usando os envios da planilha.'
-            : 'A conexão V3 não está pronta, mas os envios do Giro são lidos da planilha Google Sheets.'}
+            ? 'Depósitos, Produtos e lançamentos de Estoque responderam HTTP 200. O Giro continua usando as entradas e saídas da planilha.'
+            : 'A conexão V3 não está pronta, mas as entradas e saídas do Giro são lidas da planilha Google Sheets.'}
         </p>
         {error ? <p className="mt-2 text-sm text-red-700" role="alert">{error}</p> : null}
       </section>

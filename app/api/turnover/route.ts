@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     : 'all';
   try {
     const result = await getTurnover(store);
-    return Response.json(result, { headers: { 'cache-control': 'private, max-age=300' } });
+    return Response.json(result, { headers: { 'cache-control': 'private, max-age=180' } });
   } catch (error) {
     return Response.json(
       { error: error instanceof Error ? error.message : 'Não foi possível calcular o giro de estoque.' },

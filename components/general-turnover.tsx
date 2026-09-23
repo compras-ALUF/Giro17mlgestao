@@ -42,9 +42,11 @@ export function GeneralTurnover({ active }: { active: boolean }) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
+  const appliedFilters = useRef<Filters | null>(null);
 
   const load = useCallback(async (next: Filters) => {
     const id = ++requestId.current;
+    appliedFilters.current = { ...next };
     setLoading(true);
     setError(null);
     try {
@@ -96,6 +98,36 @@ export function GeneralTurnover({ active }: { active: boolean }) {
     const timer = window.setTimeout(() => void load(filters), 0);
     return () => window.clearTimeout(timer);
   }, [active, filters, load, loaded, loading]);
+
+  useEffect(() => {
+    if (!active || !loaded || loading) return;
+    let stopped = false;
+    let refreshing = false;
+    const timer = window.setInterval(async () => {
+      const selected = appliedFilters.current;
+      if (!selected || refreshing) return;
+      refreshing = true;
+      const id = requestId.current;
+      try {
+        const query = new URLSearchParams({
+          start: selected.start,
+          end: selected.end,
+          store: selected.store,
+          collection: selected.mode === 'general' ? 'all' : selected.collection,
+        });
+        const response = await fetch(`/api/general-turnover?${query}`, { cache: 'no-store' });
+        if (response.ok) {
+          const result = await response.json() as GeneralTurnoverResponse;
+          if (!stopped && requestId.current === id) setData(result);
+        }
+      } catch {
+        // Keep the last successful view and retry on the next interval.
+      } finally {
+        refreshing = false;
+      }
+    }, 3 * 60_000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [active, loaded, loading]);
 
   const invalidPeriod = !filters.start || !filters.end || filters.start > filters.end;
   return (
@@ -171,7 +203,7 @@ export function GeneralTurnover({ active }: { active: boolean }) {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[980px] text-left text-sm">
             <thead className="bg-[#f5f5f0] text-xs uppercase tracking-[0.08em] text-[#74776f]"><tr>
-              <th className="px-5 py-4">Produto</th><th className="px-4 py-4">Coleção</th><th className="px-4 py-4 text-right">Enviadas (histórico)</th><th className="px-4 py-4 text-right">Vendidas no período</th><th className="px-4 py-4 text-right">Estoque atual</th><th className="px-4 py-4 text-right">Giro do período</th><th className="px-5 py-4 text-right">Faturamento</th>
+              <th className="px-5 py-4">Produto</th><th className="px-4 py-4">Coleção</th><th className="px-4 py-4 text-right">Entradas − saídas</th><th className="px-4 py-4 text-right">Vendidas no período</th><th className="px-4 py-4 text-right">Estoque atual</th><th className="px-4 py-4 text-right">Giro do período</th><th className="px-5 py-4 text-right">Faturamento</th>
             </tr></thead>
             <tbody className="divide-y divide-[#ecece6]">
               {data?.rows.length ? data.rows.map((row) => (

@@ -134,7 +134,7 @@ function csvNumber(value: number | null, fractionDigits = 0) {
 
 function downloadTurnoverCsv(rows: TurnoverRow[], store: TurnoverStoreId) {
   const headers = [
-    'Produto', 'Cor', 'Entrada', 'Peças enviadas', 'Peças vendidas',
+    'Produto', 'Cor', 'Entrada', 'Entradas - saídas', 'Peças vendidas',
     'Estoque atual', 'Taxa de giro (%)', 'Dias em estoque',
     'Faturamento líquido (R$)', 'CMV (R$)', 'Lucro bruto (R$)',
     'Margem bruta (%)',
@@ -184,11 +184,7 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
       const sold = group.reduce((sum, row) => sum + row.sold, 0);
       const currentStock = group.reduce((sum, row) => sum + row.currentStock, 0);
       const inventorySold = inventoryRows.reduce((sum, row) => sum + row.sold, 0);
-      const weightedDays = inventoryRows.reduce(
-        (sum, row) => sum + (row.averageDays || 0) * row.sold,
-        0,
-      );
-      const averageDays = inventorySold ? weightedDays / inventorySold : null;
+      const averageDays = null;
       const netRevenue = group.reduce((sum, row) => sum + row.netRevenue, 0);
       const costedRows = group.filter((row) => !row.missingCost);
       const costedRevenue = costedRows.reduce((sum, row) => sum + row.netRevenue, 0);
@@ -229,7 +225,7 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
         sent,
         sold,
         currentStock,
-        turnoverRate: sent ? (inventorySold / sent) * 100 : 0,
+        turnoverRate: sent > 0 ? (inventorySold / sent) * 100 : 0,
         averageDays,
         salesByDate,
         weightedDaysByDate,
@@ -361,7 +357,7 @@ function InventoryRowsTable({
         </div>
         <div className="flex flex-wrap items-center gap-3 sm:justify-end">
           <span className="text-xs text-[#777a72]">
-            Planilha atualizada a cada 5 minutos
+            Planilha consultada a cada 3 minutos
           </span>
           {onExport ? (
             <Button
@@ -824,7 +820,7 @@ function InventoryRowsTable({
                       <div className="grid grid-cols-3 gap-3 text-right tabular-nums">
                         <div>
                           <p className="text-[10px] uppercase text-[#8a8d85]">
-                            Recebida
+                            Após saídas
                           </p>
                           <p className="mt-1 font-semibold">
                             {row.inventoryTracked ? decimal.format(row.sent) : '—'}
@@ -1027,6 +1023,28 @@ export function InventoryTurnover({
   }, [active, load, loaded, loading]);
 
   useEffect(() => {
+    if (!active || !loaded || loading) return;
+    let stopped = false;
+    let refreshing = false;
+    const timer = window.setInterval(async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const response = await fetch(`/api/turnover?store=${store}`, { cache: 'no-store' });
+        if (response.ok) {
+          const result = await response.json() as TurnoverResponse;
+          if (!stopped) setData(result);
+        }
+      } catch {
+        // Keep the last successful view; the next interval will retry the sheet.
+      } finally {
+        refreshing = false;
+      }
+    }, 3 * 60_000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [active, loaded, loading, store]);
+
+  useEffect(() => {
     if (!commercialMode) return;
     try {
       const saved = window.localStorage.getItem(COMMERCIAL_ACTIONS_STORAGE_KEY);
@@ -1216,16 +1234,6 @@ export function InventoryTurnover({
         ) || 0)
       );
     }, 0);
-    const weightedDays = summaryRows.reduce((sum, row) => {
-      if (!commercialMode) return sum + (row.averageDays || 0) * row.sold;
-      return (
-        sum +
-        weightedDaysDuringAction(
-          row,
-          commercialActions[`${row.store}|${row.product}|${row.color}`],
-        )
-      );
-    }, 0);
     const netRevenue = summaryRows.reduce(
       (sum, row) => sum + row.netRevenue,
       0,
@@ -1240,12 +1248,12 @@ export function InventoryTurnover({
     );
     const cmv = costedRows.reduce((sum, row) => sum + (row.cmv || 0), 0);
     const grossProfit = costedRevenue - cmv;
-    const averageDays = inventorySold ? weightedDays / inventorySold : null;
+    const averageDays = null;
     return {
       sent,
       sold,
       currentStock: summaryRows.reduce((sum, row) => sum + row.currentStock, 0),
-      turnoverRate: sent ? (inventorySold / sent) * 100 : 0,
+      turnoverRate: sent > 0 ? (inventorySold / sent) * 100 : 0,
       averageDays,
       netRevenue,
       cmv,
@@ -1289,13 +1297,13 @@ export function InventoryTurnover({
             Estoque nas lojas
           </p>
           <h1 className="max-w-3xl text-[clamp(2rem,4vw,3.6rem)] font-semibold leading-[0.98] tracking-[-0.055em]">
-            Do envio à venda,
+            Das entradas à venda,
             <span className="text-[#81847c]"> peça por peça.</span>
           </h1>
           <p className="mt-4 max-w-2xl text-sm leading-6 text-[#666a62]">
-            Jardins e JK usam as transferências da planilha Google Sheets.
-            No Escritório, considera somente as vendas DizyCommerce aprovadas e
-            faturadas. A primeira sincronização pode levar alguns minutos.
+            Jardins e JK usam entradas e saídas da planilha Google Sheets;
+            as vendas vêm do Tiny desde 01/06/2026. O Escritório considera
+            somente vendas DizyCommerce nos status configurados.
           </p>
         </div>
         <div
@@ -1399,7 +1407,7 @@ export function InventoryTurnover({
         aria-label="Resumo do giro de estoque"
       >
         <SummaryCard
-          label="Peças enviadas"
+          label="Entradas − saídas"
           value={salesOnlyStore ? '—' : integer.format(summary?.sent || 0)}
           detail={
             salesOnlyStore
@@ -1407,8 +1415,8 @@ export function InventoryTurnover({
               : periodActive
               ? 'Produtos com ações neste período'
               : searchActive
-                ? 'Transferências dos produtos encontrados'
-                : 'Transferências para Jardins e JK'
+                ? 'Entradas menos saídas dos produtos encontrados'
+                : 'Base de Jardins e JK antes das vendas do Tiny'
           }
           icon={PackageCheck}
           tone="dark"
@@ -1425,8 +1433,8 @@ export function InventoryTurnover({
               : searchActive
                 ? 'Vendas dos produtos encontrados'
                 : salesOnlyStore
-                  ? 'Vendas DizyCommerce aprovadas e faturadas'
-                  : 'Peças enviadas que já foram vendidas'
+                  ? 'Vendas DizyCommerce nos status configurados'
+                  : 'Peças vendidas no Tiny desde 01/06/2026'
           }
           icon={TrendingUp}
           tone="lime"
@@ -1442,7 +1450,7 @@ export function InventoryTurnover({
               ? 'Estoque atual dos produtos do período'
               : searchActive
                 ? 'Estoque dos produtos encontrados'
-                : 'Enviado menos vendido'
+                : 'Entradas menos saídas e vendas'
           }
           icon={Boxes}
           loading={loading}
@@ -1454,10 +1462,10 @@ export function InventoryTurnover({
             salesOnlyStore
               ? 'Sem estoque-base para calcular o giro'
               : periodActive
-              ? 'Vendas do período sobre o enviado'
+              ? 'Vendas do período sobre entradas menos saídas'
               : searchActive
                 ? 'Giro calculado sobre a busca'
-                : 'Vendido dividido pelo enviado'
+                : 'Vendido dividido por entradas menos saídas'
           }
           icon={RefreshCw}
           loading={loading}
@@ -1476,7 +1484,7 @@ export function InventoryTurnover({
               ? 'Tempo médio das vendas do período'
               : searchActive
                 ? 'Tempo médio dos produtos encontrados'
-                : 'Do envio até a venda (FIFO)'
+                : 'Sem data de entrada na nova planilha'
           }
           icon={Clock3}
           loading={loading}
@@ -1616,7 +1624,7 @@ export function InventoryTurnover({
       )}
       <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row">
         <p>
-          Vendas são atribuídas ao lote enviado mais antigo disponível (FIFO).
+          Estoque atual = entradas − saídas da planilha − vendas do Tiny desde 01/06/2026. A planilha não informa a data de entrada para calcular dias em estoque.
         </p>
         <p>
           {data

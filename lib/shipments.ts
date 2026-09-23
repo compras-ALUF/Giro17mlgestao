@@ -9,7 +9,7 @@ const CACHE_MS = 5 * 60_000;
 let cache: { shipments: Shipment[]; updatedAt: string; expiresAt: number } | null = null;
 let inFlight: Promise<{ shipments: Shipment[]; updatedAt: string }> | null = null;
 
-function parseCsv(input: string) {
+export function parseCsv(input: string) {
   const rows: string[][] = [];
   let row: string[] = [];
   let value = '';
