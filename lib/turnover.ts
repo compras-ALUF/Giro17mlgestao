@@ -75,8 +75,11 @@ type CachedSalesSlice = {
   updatedAt: string;
 };
 
-export function turnoverSliceVersion(store: Exclude<TurnoverStoreId, 'all'>) {
-  // Escritório now includes additional Dizy order statuses; older sales slices must be reloaded.
+export function turnoverSliceVersion(store: Exclude<TurnoverStoreId, 'all'>, month: string) {
+  // Older July slices for Jardins/JK may start at the first proposal date rather than June 1.
+  // Refresh only that month; other months already cover their full calendar range.
+  if (store !== 'escritorio' && month === '2026-07') return 3;
+  // Escritório includes additional Dizy order statuses.
   return store === 'escritorio' ? 3 : 2;
 }
 
@@ -84,7 +87,7 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
   const key = `turnover-events:${store}:${month}`;
   if (!forceRefresh) {
     const cached = await readPersistentCache<CachedSalesSlice>(key);
-    if (cached?.version === turnoverSliceVersion(store)) return cached;
+    if (cached?.version === turnoverSliceVersion(store, month)) return cached;
   }
   const legacy = store === 'escritorio' ? await getShipments() : null;
   const firstShipment = legacy?.shipments.length
@@ -97,7 +100,7 @@ export async function syncTurnoverSlice(store: Exclude<TurnoverStoreId, 'all'>, 
   const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
   const result = await getSoldItemEventsForPeriod(store, `${month}:${firstDay}`, start, end);
   const slice: CachedSalesSlice = {
-    version: turnoverSliceVersion(store),
+    version: turnoverSliceVersion(store, month),
     events: result.events.map((event) => ({ ...event, date: event.date.toISOString() })),
     warnings: result.warnings,
     updatedAt: new Date().toISOString(),
@@ -131,15 +134,15 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     cached: await readPersistentCache<CachedSalesSlice>(`turnover-events:${store}:${month}`),
   }))));
   const pendingSyncs = slices
-    .filter((slice) => slice.cached?.version !== turnoverSliceVersion(slice.store))
+    .filter((slice) => slice.cached?.version !== turnoverSliceVersion(slice.store, slice.month))
     .map(({ store, month }) => ({ store, month }))
     .sort((a, b) => b.month.localeCompare(a.month));
-  const events: SoldItemEvent[] = slices.flatMap((slice) => (slice.cached?.version === turnoverSliceVersion(slice.store) ? slice.cached.events : []).map((event) => ({
+  const events: SoldItemEvent[] = slices.flatMap((slice) => (slice.cached?.version === turnoverSliceVersion(slice.store, slice.month) ? slice.cached.events : []).map((event) => ({
     ...event,
     date: new Date(event.date),
   })));
   const warnings = [
-    ...slices.flatMap((slice) => slice.cached?.version === turnoverSliceVersion(slice.store) ? slice.cached.warnings || [] : []),
+    ...slices.flatMap((slice) => slice.cached?.version === turnoverSliceVersion(slice.store, slice.month) ? slice.cached.warnings || [] : []),
     ...(costResult.warning ? [costResult.warning] : []),
     ...(inventory.stale ? ['A planilha de estoque não respondeu; exibindo a última leitura salva.'] : []),
   ];

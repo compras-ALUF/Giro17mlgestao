@@ -72,7 +72,7 @@ export async function getGeneralTurnover(
     cached: await readPersistentCache<CachedSalesSlice>(`turnover-events:${store}:${month}`),
   })));
   const pending = new Map<string, { store: Store; month: string }>();
-  for (const slice of [...(inventory.pendingSyncs || []), ...slices.filter((slice) => slice.cached?.version !== turnoverSliceVersion(slice.store))]) {
+  for (const slice of [...(inventory.pendingSyncs || []), ...slices.filter((slice) => slice.cached?.version !== turnoverSliceVersion(slice.store, slice.month))]) {
     pending.set(`${slice.store}|${slice.month}`, { store: slice.store, month: slice.month });
   }
 
@@ -98,7 +98,7 @@ export async function getGeneralTurnover(
 
   const warnings = [...(inventory.warnings || [])];
   for (const slice of slices) {
-    if (slice.cached?.version !== turnoverSliceVersion(slice.store)) continue;
+    if (slice.cached?.version !== turnoverSliceVersion(slice.store, slice.month)) continue;
     warnings.push(...(slice.cached.warnings || []));
     for (const event of slice.cached.events) {
       const saleDate = event.date.slice(0, 10);
