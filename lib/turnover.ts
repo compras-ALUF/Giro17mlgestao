@@ -1,12 +1,55 @@
 import { getStoreInventory, type StoreInventoryItem } from './store-inventory';
+import { getShipments } from './shipments';
 import { displayProductName, getSoldItemEventsChunk } from './tiny';
 import { collection17ProductIdentity, normalizeProductName } from './collection-17';
 import { readPersistentCache, writePersistentCacheStrict } from './persistent-cache';
 import { getProductCosts, resolveProductCost } from './product-costs';
-import type { SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
+import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const STORE_LABELS = { jardins: 'Jardins', escritorio: 'E-commerce', jk: 'JK' } as const;
 const SALES_START = new Date(2026, 0, 1);
+const DAY_MS = 86_400_000;
+
+function timedSales(shipments: Shipment[], sales: SoldItemEvent[], unitCost: number | null | undefined) {
+  const lotsByVariant = new Map<string, Array<{ date: Date; remaining: number }>>();
+  for (const shipment of shipments) {
+    const lots = lotsByVariant.get(shipment.productKey) || [];
+    lots.push({ date: shipment.date, remaining: shipment.quantity });
+    lotsByVariant.set(shipment.productKey, lots);
+  }
+  for (const lots of lotsByVariant.values()) lots.sort((a, b) => a.date.getTime() - b.date.getTime());
+
+  let timedSold = 0;
+  let weightedDays = 0;
+  let timedRevenue = 0;
+  const weightedDaysByDate: Record<string, number> = {};
+  for (const sale of [...sales].sort((a, b) => a.date.getTime() - b.date.getTime())) {
+    let remaining = sale.quantity;
+    for (const lot of lotsByVariant.get(sale.productKey) || []) {
+      if (remaining <= 0) break;
+      if (lot.remaining <= 0 || lot.date > sale.date) continue;
+      const matched = Math.min(remaining, lot.remaining);
+      const days = Math.round((sale.date.getTime() - lot.date.getTime()) / DAY_MS);
+      remaining -= matched;
+      lot.remaining -= matched;
+      timedSold += matched;
+      weightedDays += matched * days;
+      timedRevenue += matched * (sale.quantity ? sale.revenue / sale.quantity : 0);
+      const day = dateKey(sale.date);
+      weightedDaysByDate[day] = (weightedDaysByDate[day] || 0) + matched * days;
+    }
+  }
+  const averageDays = timedSold ? weightedDays / timedSold : null;
+  const timedGrossProfit = timedSold && unitCost != null ? timedRevenue - unitCost * timedSold : null;
+  return {
+    timedSold,
+    averageDays,
+    weightedDaysByDate,
+    timedGrossProfit,
+    grossProfitPerDay: averageDays == null || timedGrossProfit == null
+      ? null : timedGrossProfit / Math.max(averageDays, 1),
+  };
+}
 
 function summarizeRows(rows: TurnoverRow[]) {
   const sent = rows.reduce((sum, row) => sum + row.sent, 0);
@@ -20,7 +63,17 @@ function summarizeRows(rows: TurnoverRow[]) {
   const cmv = costedRows.reduce((sum, row) => sum + (row.cmv || 0), 0);
   const grossProfit = costedRevenue - cmv;
   // The new stock sheet has no entry dates, so days in stock cannot be calculated reliably.
-  const averageDays = null;
+  const timedRows = inventoryRows.filter((row) => row.timedSold > 0 && row.averageDays != null);
+  const timedSold = timedRows.reduce((sum, row) => sum + row.timedSold, 0);
+  const averageDays = timedSold
+    ? timedRows.reduce((sum, row) => sum + (row.averageDays || 0) * row.timedSold, 0) / timedSold
+    : null;
+  const profitRows = timedRows.filter((row) => row.timedGrossProfit != null);
+  const timedGrossProfit = profitRows.reduce((sum, row) => sum + (row.timedGrossProfit || 0), 0);
+  const profitTimedSold = profitRows.reduce((sum, row) => sum + row.timedSold, 0);
+  const profitAverageDays = profitTimedSold
+    ? profitRows.reduce((sum, row) => sum + (row.averageDays || 0) * row.timedSold, 0) / profitTimedSold
+    : null;
   return {
     sent,
     sold,
@@ -31,7 +84,8 @@ function summarizeRows(rows: TurnoverRow[]) {
     cmv,
     grossProfit,
     grossMargin: costedRevenue ? (grossProfit / costedRevenue) * 100 : null,
-    grossProfitPerDay: null,
+    grossProfitPerDay: profitAverageDays == null
+      ? null : timedGrossProfit / Math.max(profitAverageDays, 1),
     missingCostRows,
   };
 }
@@ -110,7 +164,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   const stores = (['jardins', 'escritorio', 'jk'] as const).filter(
     (store) => storeFilter === 'all' || store === storeFilter,
   );
-  const [inventory, costResult] = await Promise.all([
+  const [inventory, costResult, datedShipmentsResult] = await Promise.all([
     stores.some((store) => store !== 'escritorio')
       ? getStoreInventory()
       : Promise.resolve({ items: [] as StoreInventoryItem[], updatedAt: '', stale: false }),
@@ -118,6 +172,10 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       costs: new Map<string, number>(),
       updatedAt: '',
       warning: error instanceof Error ? error.message : 'Não foi possível carregar a planilha de custos.',
+    })),
+    getShipments().then((result) => ({ shipments: result.shipments, warning: '' })).catch(() => ({
+      shipments: [] as Shipment[],
+      warning: 'As datas de envio não estão disponíveis; os indicadores de tempo não foram calculados.',
     })),
   ]);
   const shipments = inventory.items.filter((item) => storeFilter === 'all' || item.store === storeFilter);
@@ -138,7 +196,14 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     ...slices.flatMap((slice) => slice.cached?.version === turnoverSliceVersion(slice.store, slice.month) ? slice.cached.warnings || [] : []),
     ...(costResult.warning ? [costResult.warning] : []),
     ...(inventory.stale ? ['A planilha de estoque não respondeu; exibindo a última leitura salva.'] : []),
+    ...(datedShipmentsResult.warning ? [datedShipmentsResult.warning] : []),
   ];
+
+  const datedShipmentsByStore = new Map<string, Shipment[]>();
+  for (const shipment of datedShipmentsResult.shipments) {
+    const key = `${shipment.store}|${shipment.productKey}`;
+    datedShipmentsByStore.set(key, [...(datedShipmentsByStore.get(key) || []), shipment]);
+  }
 
   const shipmentGroups = new Map<string, { product: string; color: string; items: StoreInventoryItem[] }>();
   const saleGroups = new Map<string, SoldItemEvent[]>();
@@ -194,6 +259,8 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
         currentStock: 0,
         turnoverRate: 0,
         averageDays: null,
+        timedSold: 0,
+        timedGrossProfit: null,
         salesByDate,
         weightedDaysByDate: {},
         netRevenue,
@@ -214,6 +281,9 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     const currentStock = sent - result.sold;
     const inventoryCost = unitCost == null ? null : unitCost * Math.max(currentStock, 0);
     const grossProfit = cmv == null ? null : result.netRevenue - cmv;
+    const datedShipments = [...new Set(items.map((item) => item.productKey))]
+      .flatMap((variant) => datedShipmentsByStore.get(`${store}|${variant}`) || []);
+    const timing = timedSales(datedShipments, sales, unitCost);
     return {
       product,
       baseProduct: product,
@@ -225,15 +295,17 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       sold: result.sold,
       currentStock,
       turnoverRate: sent > 0 ? (result.sold / sent) * 100 : 0,
-      averageDays: null,
+      averageDays: timing.averageDays,
+      timedSold: timing.timedSold,
+      timedGrossProfit: timing.timedGrossProfit,
       salesByDate: result.salesByDate,
-      weightedDaysByDate: {},
+      weightedDaysByDate: timing.weightedDaysByDate,
       netRevenue: result.netRevenue,
       cmv,
       inventoryCost,
       grossProfit,
       grossMargin: result.netRevenue && grossProfit != null ? (grossProfit / result.netRevenue) * 100 : null,
-      grossProfitPerDay: null,
+      grossProfitPerDay: timing.grossProfitPerDay,
       missingCost: unitCost == null,
     } satisfies TurnoverRow;
   }).sort((a, b) => b.turnoverRate - a.turnoverRate || b.sold - a.sold || a.product.localeCompare(b.product, 'pt-BR'));

@@ -184,7 +184,17 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
       const sold = group.reduce((sum, row) => sum + row.sold, 0);
       const currentStock = group.reduce((sum, row) => sum + row.currentStock, 0);
       const inventorySold = inventoryRows.reduce((sum, row) => sum + row.sold, 0);
-      const averageDays = null;
+      const timedRows = group.filter((row) => row.timedSold > 0 && row.averageDays != null);
+      const timedSold = timedRows.reduce((sum, row) => sum + row.timedSold, 0);
+      const averageDays = timedSold
+        ? timedRows.reduce((sum, row) => sum + (row.averageDays || 0) * row.timedSold, 0) / timedSold
+        : null;
+      const profitRows = timedRows.filter((row) => row.timedGrossProfit != null);
+      const timedGrossProfit = profitRows.reduce((sum, row) => sum + (row.timedGrossProfit || 0), 0);
+      const profitTimedSold = profitRows.reduce((sum, row) => sum + row.timedSold, 0);
+      const profitAverageDays = profitTimedSold
+        ? profitRows.reduce((sum, row) => sum + (row.averageDays || 0) * row.timedSold, 0) / profitTimedSold
+        : null;
       const netRevenue = group.reduce((sum, row) => sum + row.netRevenue, 0);
       const costedRows = group.filter((row) => !row.missingCost);
       const costedRevenue = costedRows.reduce((sum, row) => sum + row.netRevenue, 0);
@@ -227,6 +237,8 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
         currentStock,
         turnoverRate: sent > 0 ? (inventorySold / sent) * 100 : 0,
         averageDays,
+        timedSold,
+        timedGrossProfit: profitRows.length ? timedGrossProfit : null,
         salesByDate,
         weightedDaysByDate,
         netRevenue,
@@ -238,9 +250,9 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
             ? (grossProfit / costedRevenue) * 100
             : null,
         grossProfitPerDay:
-          averageDays == null || grossProfit == null
+          profitAverageDays == null
             ? null
-            : grossProfit / Math.max(averageDays, 1),
+            : timedGrossProfit / Math.max(profitAverageDays, 1),
         missingCost: group.some((row) => row.sold > 0 && row.missingCost),
       } satisfies TurnoverRow;
     })
@@ -1300,7 +1312,17 @@ export function InventoryTurnover({
     );
     const cmv = costedRows.reduce((sum, row) => sum + (row.cmv || 0), 0);
     const grossProfit = costedRevenue - cmv;
-    const averageDays = null;
+    const timedRows = summaryRows.filter((row) => row.inventoryTracked && row.timedSold > 0 && row.averageDays != null);
+    const timedSold = timedRows.reduce((sum, row) => sum + row.timedSold, 0);
+    const averageDays = timedSold
+      ? timedRows.reduce((sum, row) => sum + (row.averageDays || 0) * row.timedSold, 0) / timedSold
+      : null;
+    const profitRows = timedRows.filter((row) => row.timedGrossProfit != null);
+    const timedGrossProfit = profitRows.reduce((sum, row) => sum + (row.timedGrossProfit || 0), 0);
+    const profitTimedSold = profitRows.reduce((sum, row) => sum + row.timedSold, 0);
+    const profitAverageDays = profitTimedSold
+      ? profitRows.reduce((sum, row) => sum + (row.averageDays || 0) * row.timedSold, 0) / profitTimedSold
+      : null;
     return {
       sent,
       sold,
@@ -1315,9 +1337,9 @@ export function InventoryTurnover({
           ? (grossProfit / costedRevenue) * 100
           : null,
       grossProfitPerDay:
-        averageDays == null || grossProfit == null
+        profitAverageDays == null
           ? null
-          : grossProfit / Math.max(averageDays, 1),
+          : timedGrossProfit / Math.max(profitAverageDays, 1),
       missingCostRows,
     };
   }, [
@@ -1505,7 +1527,7 @@ export function InventoryTurnover({
               ? 'Tempo médio das vendas do período'
               : searchActive
                 ? 'Tempo médio dos produtos encontrados'
-                : 'Sem data de entrada na nova planilha'
+                : 'Da data de envio à venda, nas peças com datas identificadas'
           }
           icon={Clock3}
           loading={loading}
@@ -1580,7 +1602,7 @@ export function InventoryTurnover({
                     ? '—'
                     : currency.format(summary.grossProfitPerDay)
               }
-              detail="Eficiência do capital em estoque"
+              detail="Lucro das peças com data de envio dividido pelo tempo médio"
               icon={Gauge}
               tone="dark"
               loading={loading}
@@ -1646,7 +1668,7 @@ export function InventoryTurnover({
       )}
       <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row">
         <p>
-          Estoque atual = entradas − saídas da planilha − vendas do Tiny desde 01/01/2026. A planilha não informa a data de entrada para calcular dias em estoque.
+          Estoque atual = entradas − saídas da planilha − vendas do Tiny desde 01/01/2026. O tempo considera somente vendas vinculadas a envios com data identificada.
         </p>
         <p>
           {data

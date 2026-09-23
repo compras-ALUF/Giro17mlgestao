@@ -12,6 +12,8 @@ export type TurnoverRow = {
   currentStock: number;
   turnoverRate: number;
   averageDays: number | null;
+  timedSold: number;
+  timedGrossProfit: number | null;
   salesByDate: Record<string, number>;
   weightedDaysByDate: Record<string, number>;
   netRevenue: number;
