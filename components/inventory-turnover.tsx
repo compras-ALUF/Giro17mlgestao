@@ -262,7 +262,7 @@ function SummaryCard({
 }: {
   label: string;
   value: string;
-  detail: string;
+  detail?: string;
   icon: typeof Boxes;
   tone?: 'light' | 'dark' | 'lime';
   loading: boolean;
@@ -293,11 +293,11 @@ function SummaryCard({
           {value}
         </p>
       )}
-      <p
-        className={`mt-3 text-xs ${tone === 'dark' ? 'text-white/55' : 'text-[#74776f]'}`}
-      >
-        {detail}
-      </p>
+      {detail ? (
+        <p className={`mt-3 text-xs ${tone === 'dark' ? 'text-white/55' : 'text-[#74776f]'}`}>
+          {detail}
+        </p>
+      ) : null}
     </article>
   );
 }
@@ -956,7 +956,6 @@ export function InventoryTurnover({
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [syncProgress, setSyncProgress] = useState<string | null>(null);
   const syncingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -1018,7 +1017,6 @@ export function InventoryTurnover({
             }
             const progress = await syncResponse.json() as { complete: boolean; processed?: number; total?: number };
             complete = progress.complete;
-            setSyncProgress(`${slice.store} ${slice.month}: ${progress.processed ?? 0}/${progress.total ?? 0} pedidos`);
             if (!complete) continue;
             const refreshed = await fetch(`/api/turnover?store=${nextStore}`, {
               cache: 'no-store',
@@ -1044,7 +1042,6 @@ export function InventoryTurnover({
       } finally {
         syncingRef.current = false;
         setSyncing(false);
-        setSyncProgress(null);
         setLoading(false);
       }
     },
@@ -1356,12 +1353,6 @@ export function InventoryTurnover({
             Das entradas à venda,
             <span className="text-[#81847c]"> peça por peça.</span>
           </h1>
-          <p className="mt-4 max-w-2xl text-sm leading-6 text-[#666a62]">
-            Jardins e JK usam entradas e saídas da planilha Google Sheets;
-            as vendas vêm do Tiny desde 01/01/2026. Jardins e JK consideram
-            pedidos Aprovados e Faturados; o E-commerce mantém os status
-            configurados e considera somente DizyCommerce.
-          </p>
         </div>
         <div
           className={`grid gap-3 ${commercialMode ? 'sm:grid-cols-[150px_minmax(200px,1fr)_190px_auto] lg:min-w-[820px]' : 'sm:grid-cols-[180px_minmax(220px,1fr)_auto] lg:min-w-[620px]'}`}
@@ -1445,18 +1436,15 @@ export function InventoryTurnover({
           {error}
         </div>
       ) : null}
-      {data?.pendingSyncs?.length ? (
-        <div className="mt-6 rounded-2xl border border-[#b8d2e8] bg-[#f0f8ff] px-4 py-3 text-sm text-[#285777]">
-          Dados parciais — atualização das vendas do Tiny: {data.pendingSyncs.length}{' '}
-          {data.pendingSyncs.length === 1
-            ? 'período restante'
-            : 'períodos restantes'}
-          . Os números abaixo incluem apenas os períodos concluídos. {syncProgress || ''}
-        </div>
-      ) : data?.warnings?.length ? (
+      {data?.warnings?.length ? (
         <div className="mt-6 rounded-2xl border border-[#ead69a] bg-[#fff9e8] px-4 py-3 text-sm text-[#765e16]">
           Atenção aos dados: {data.warnings.join(' • ')}
         </div>
+      ) : null}
+      {data?.pendingSyncs?.length ? (
+        <span className="mt-3 inline-block rounded-full border border-[#b8d2e8] bg-[#f0f8ff] px-3 py-1 text-xs text-[#285777]" title="As vendas ainda estão sendo sincronizadas; os totais podem mudar.">
+          Dados parciais
+        </span>
       ) : null}
       {syncError ? (
         <div role="alert" className="mt-3 rounded-2xl border border-[#e6b7b2] bg-[#fff3f1] px-4 py-3 text-sm text-[#8c2f28]">
@@ -1471,15 +1459,6 @@ export function InventoryTurnover({
         <SummaryCard
           label="Saldo"
           value={salesOnlyStore ? '—' : integer.format(summary?.sent || 0)}
-          detail={
-            salesOnlyStore
-              ? 'Não calculado para o E-commerce'
-              : periodActive
-              ? 'Produtos com ações neste período'
-              : searchActive
-                ? 'Entradas menos saídas dos produtos encontrados'
-                : 'Base de Jardins e JK antes das vendas do Tiny'
-          }
           icon={PackageCheck}
           tone="dark"
           loading={loading}
@@ -1487,17 +1466,6 @@ export function InventoryTurnover({
         <SummaryCard
           label="Peças vendidas"
           value={stockPending ? '…' : integer.format(summary?.sold || 0)}
-          detail={
-            commercialMode
-              ? periodActive
-                ? 'Vendas das ações no período selecionado'
-                : 'Vendas ocorridas durante as ações realizadas'
-              : searchActive
-                ? 'Vendas dos produtos encontrados'
-                : salesOnlyStore
-                  ? 'Vendas DizyCommerce nos status configurados desde 01/01/2026'
-                  : 'Peças vendidas no Tiny desde 01/01/2026'
-          }
           icon={TrendingUp}
           tone="lime"
           loading={loading}
@@ -1505,15 +1473,6 @@ export function InventoryTurnover({
         <SummaryCard
           label="Estoque atual"
           value={salesOnlyStore ? '—' : stockPending ? '…' : integer.format(summary?.currentStock || 0)}
-          detail={
-            salesOnlyStore
-              ? 'Não calculado a partir de propostas comerciais'
-              : periodActive
-              ? 'Estoque atual dos produtos do período'
-              : searchActive
-                ? 'Estoque dos produtos encontrados'
-                : 'Entradas menos saídas e vendas'
-          }
           icon={Boxes}
           loading={loading}
         />
