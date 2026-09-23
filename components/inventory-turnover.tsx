@@ -820,10 +820,10 @@ function InventoryRowsTable({
                       <div className="grid grid-cols-3 gap-3 text-right tabular-nums">
                         <div>
                           <p className="text-[10px] uppercase text-[#8a8d85]">
-                            Após saídas
+                            Recebido
                           </p>
                           <p className="mt-1 font-semibold">
-                            {row.inventoryTracked ? decimal.format(row.sent) : '—'}
+                            {row.inventoryTracked ? decimal.format(row.currentStock) : '—'}
                           </p>
                         </div>
                         <div>
@@ -836,10 +836,10 @@ function InventoryRowsTable({
                         </div>
                         <div>
                           <p className="text-[10px] uppercase text-[#8a8d85]">
-                            Atual
+                            Entradas − saídas
                           </p>
                           <p className="mt-1 font-semibold">
-                            {row.inventoryTracked ? decimal.format(row.currentStock) : '—'}
+                            {row.inventoryTracked ? decimal.format(row.sent) : '—'}
                           </p>
                         </div>
                       </div>

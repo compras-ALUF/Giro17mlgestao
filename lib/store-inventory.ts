@@ -32,16 +32,16 @@ async function fetchStoreSheet(store: 'jardins' | 'jk', gid: string) {
   if (!response.ok) throw new Error(`A aba ${store === 'jk' ? 'JK' : 'Jardins'} da planilha de estoque respondeu com HTTP ${response.status}.`);
   const rows = parseCsv(await response.text());
   const headers = rows[0]?.map(normalizeProductName) || [];
-  if (headers[1] !== 'PRODUTO' || headers[3] !== 'ENTRADAS' || headers[4] !== 'SAIDAS') {
-    throw new Error(`As colunas B, D e E da aba ${store === 'jk' ? 'JK' : 'Jardins'} não correspondem a Produto, Entradas e Saídas.`);
+  if (headers[1] !== 'PRODUTO' || headers[2] !== 'ENTRADAS' || headers[3] !== 'SAIDAS') {
+    throw new Error(`As colunas B, C e D da aba ${store === 'jk' ? 'JK' : 'Jardins'} não correspondem a Produto, Entradas e Saídas.`);
   }
 
   const items: StoreInventoryItem[] = [];
   for (const row of rows.slice(1)) {
     const product = (row[1] || '').replace(/\s+/g, ' ').trim();
     if (!product) continue;
-    const entries = quantity(row[3] || '0');
-    const exits = quantity(row[4] || '0');
+    const entries = quantity(row[2] || '0');
+    const exits = quantity(row[3] || '0');
     if (entries == null || exits == null) {
       throw new Error(`Há uma quantidade inválida na aba ${store === 'jk' ? 'JK' : 'Jardins'} para ${product}.`);
     }
