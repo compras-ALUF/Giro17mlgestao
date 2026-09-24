@@ -56,6 +56,7 @@ function summarizeRows(rows: TurnoverRow[]) {
   const sold = rows.reduce((sum, row) => sum + row.sold, 0);
   const inventoryRows = rows.filter((row) => row.inventoryTracked);
   const inventorySold = inventoryRows.reduce((sum, row) => sum + row.sold, 0);
+  const received = inventoryRows.reduce((sum, row) => sum + row.received, 0);
   const netRevenue = rows.reduce((sum, row) => sum + row.netRevenue, 0);
   const missingCostRows = rows.filter((row) => row.sold > 0 && row.missingCost).length;
   const costedRows = rows.filter((row) => !row.missingCost);
@@ -78,7 +79,7 @@ function summarizeRows(rows: TurnoverRow[]) {
     sent,
     sold,
     currentStock: inventoryRows.reduce((sum, row) => sum + row.currentStock, 0),
-    turnoverRate: sent > 0 ? (inventorySold / sent) * 100 : 0,
+    turnoverRate: received > 0 ? (inventorySold / received) * 100 : 0,
     averageDays,
     netRevenue,
     cmv,
@@ -302,7 +303,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       received,
       sold: result.sold,
       currentStock,
-      turnoverRate: sent > 0 ? (result.sold / sent) * 100 : 0,
+      turnoverRate: received > 0 ? (result.sold / received) * 100 : 0,
       averageDays: timing.averageDays,
       timedSold: timing.timedSold,
       timedGrossProfit: timing.timedGrossProfit,

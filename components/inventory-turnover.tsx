@@ -238,7 +238,7 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
         received,
         sold,
         currentStock,
-        turnoverRate: sent > 0 ? (inventorySold / sent) * 100 : 0,
+        turnoverRate: received > 0 ? (inventorySold / received) * 100 : 0,
         averageDays,
         timedSold,
         timedGrossProfit: profitRows.length ? timedGrossProfit : null,
@@ -1304,6 +1304,10 @@ export function InventoryTurnover({
         ) || 0)
       );
     }, 0);
+    const received = summaryRows.reduce(
+      (sum, row) => sum + (row.inventoryTracked ? row.received : 0),
+      0,
+    );
     const netRevenue = summaryRows.reduce(
       (sum, row) => sum + row.netRevenue,
       0,
@@ -1333,7 +1337,7 @@ export function InventoryTurnover({
       sent,
       sold,
       currentStock: summaryRows.reduce((sum, row) => sum + row.currentStock, 0),
-      turnoverRate: sent > 0 ? (inventorySold / sent) * 100 : 0,
+      turnoverRate: received > 0 ? (inventorySold / received) * 100 : 0,
       averageDays,
       netRevenue,
       cmv,
@@ -1520,10 +1524,10 @@ export function InventoryTurnover({
             salesOnlyStore
               ? 'Sem estoque-base para calcular o giro'
               : periodActive
-              ? 'Vendas do período sobre entradas menos saídas'
+              ? 'Vendas do período divididas pelo recebido'
               : searchActive
                 ? 'Giro calculado sobre a busca'
-                : 'Vendido dividido por entradas menos saídas'
+                : 'Vendido dividido pelo recebido'
           }
           icon={RefreshCw}
           loading={loading}
