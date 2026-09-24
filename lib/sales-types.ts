@@ -1,5 +1,5 @@
 export type StoreId = 'all' | 'jardins' | 'escritorio' | 'jk';
-export type CollectionId = 'all' | '17';
+export type CollectionId = 'all' | '15' | '16' | '17' | '18';
 
 export type SalesSummary = {
   totalSold: number;

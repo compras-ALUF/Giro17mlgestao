@@ -12,8 +12,9 @@ export async function GET(request: Request) {
   const store: StoreId = ['all', 'jardins', 'escritorio', 'jk'].includes(requestedStore)
     ? (requestedStore as StoreId)
     : 'all';
-  const collection: CollectionId = requestedCollection === '17' ? '17' : 'all';
-  const key = `sales-summary:v1:${month}:${store}:${collection}`;
+  const collection: CollectionId = ['15', '16', '17', '18'].includes(requestedCollection)
+    ? requestedCollection as CollectionId : 'all';
+  const key = `sales-summary:v2:${month}:${store}:${collection}`;
   const refresh = searchParams.get('refresh') === '1';
   const background = searchParams.get('background') === '1';
 

@@ -1,11 +1,11 @@
 import { collection17ProductIdentity, isCollection17Product, normalizeProductName } from './collection-17';
+import { getCollectionCatalog, identifyCatalogProduct, type CollectionCatalog, type CollectionFilter, type ProductCollection } from './collection-catalog';
 import { displayProductName } from './tiny';
 import { readPersistentCache } from './persistent-cache';
 import { getTurnover, turnoverSliceVersion } from './turnover';
 import type { SoldItemEvent, TurnoverStoreId } from './turnover-types';
 
 type Store = Exclude<TurnoverStoreId, 'all'>;
-type CollectionFilter = 'all' | '17' | 'other';
 type CachedSalesSlice = {
   version?: number;
   events: Array<Omit<SoldItemEvent, 'date'> & { date: string }>;
@@ -14,7 +14,7 @@ type CachedSalesSlice = {
 
 export type GeneralTurnoverRow = {
   product: string;
-  collection: '17' | 'other';
+  collection: ProductCollection;
   sent: number | null;
   sold: number;
   currentStock: number | null;
@@ -48,7 +48,9 @@ function monthRange(start: string, end: string) {
   return months;
 }
 
-function productName(description: string) {
+function productName(catalog: CollectionCatalog, description: string) {
+  const catalogProduct = identifyCatalogProduct(catalog, description);
+  if (catalogProduct) return catalogProduct.product;
   const collectionProduct = collection17ProductIdentity(description);
   if (collectionProduct) return collectionProduct.product;
   const withoutSize = description.replace(/\s+(?:XGG|GG|PP|P|M|G|U|3[2468]|4[02468]|5[0246])$/i, '');
@@ -61,7 +63,7 @@ export async function getGeneralTurnover(
   storeFilter: TurnoverStoreId,
   collectionFilter: CollectionFilter,
 ): Promise<GeneralTurnoverResponse> {
-  const inventory = await getTurnover(storeFilter);
+  const [inventory, catalog] = await Promise.all([getTurnover(storeFilter), getCollectionCatalog()]);
   const stores = (['jardins', 'escritorio', 'jk'] as const).filter(
     (store) => storeFilter === 'all' || store === storeFilter,
   );
@@ -78,11 +80,11 @@ export async function getGeneralTurnover(
 
   const grouped = new Map<string, GeneralTurnoverRow>();
   for (const row of inventory.rows) {
-    const name = productName(row.product);
-    const key = normalizeProductName(name);
+    const name = productName(catalog, row.product);
+    const key = `${row.collection}|${normalizeProductName(name)}`;
     const existing = grouped.get(key) || {
       product: name,
-      collection: isCollection17Product(name) ? '17' as const : 'other' as const,
+      collection: row.collection,
       sent: null,
       sold: 0,
       currentStock: null,
@@ -103,11 +105,13 @@ export async function getGeneralTurnover(
     for (const event of slice.cached.events) {
       const saleDate = event.date.slice(0, 10);
       if (saleDate < start || saleDate > end) continue;
-      const name = productName(event.productKey);
-      const key = normalizeProductName(name);
+      const name = productName(catalog, event.productKey);
+      const catalogProduct = identifyCatalogProduct(catalog, event.productKey);
+      const collection = catalogProduct?.collection || (isCollection17Product(event.productKey) ? '17' : 'other');
+      const key = `${collection}|${normalizeProductName(name)}`;
       const existing = grouped.get(key) || {
         product: name,
-        collection: isCollection17Product(event.productKey) ? '17' as const : 'other' as const,
+        collection,
         sent: null,
         sold: 0,
         currentStock: null,

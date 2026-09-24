@@ -189,7 +189,7 @@ export function SalesDashboard() {
     if (!context?.registerTool) return;
     const lifecycle = new AbortController();
     const stores: StoreId[] = ['all', 'jardins', 'escritorio', 'jk'];
-    const collections: CollectionId[] = ['all', '17'];
+    const collections: CollectionId[] = ['all', '15', '16', '17', '18'];
     void Promise.resolve(context.registerTool({
       name: 'view_sales_summary',
       title: 'Consultar resumo de vendas',
@@ -208,7 +208,7 @@ export function SalesDashboard() {
       async execute(input) {
         const candidate = input as { month?: string; store?: StoreId; collection?: CollectionId };
         if (!candidate || !/^\d{4}-(0[1-9]|1[0-2])$/.test(candidate.month || '') || !stores.includes(candidate.store as StoreId) || !collections.includes(candidate.collection as CollectionId)) {
-          throw new Error('Filtros inválidos. Use mês AAAA-MM, uma loja válida e coleção all ou 17.');
+          throw new Error('Filtros inválidos. Use mês AAAA-MM, uma loja válida e coleção all, 15, 16, 17 ou 18.');
         }
         const next = { month: candidate.month!, store: candidate.store!, collection: candidate.collection! };
         setMonth(next.month); setStore(next.store); setCollection(next.collection);
@@ -255,7 +255,7 @@ export function SalesDashboard() {
           <div className="grid gap-3 sm:grid-cols-[1.25fr_1fr_1fr_auto] lg:min-w-[690px]">
             <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><CalendarDays className="size-3.5" /> Mês</span><NativeSelect className="w-full" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Filtrar por mês">{months.map((option) => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}</NativeSelect></label>
             <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><Store className="size-3.5" /> Loja</span><NativeSelect className="w-full" value={store} onChange={(event) => setStore(event.target.value as StoreId)} aria-label="Filtrar por loja"><NativeSelectOption value="all">Todas as lojas</NativeSelectOption><NativeSelectOption value="jardins">Jardins</NativeSelectOption><NativeSelectOption value="escritorio">E-commerce</NativeSelectOption><NativeSelectOption value="jk">JK</NativeSelectOption></NativeSelect></label>
-            <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><PackageCheck className="size-3.5" /> Coleção</span><NativeSelect className="w-full" value={collection} onChange={(event) => setCollection(event.target.value as CollectionId)} aria-label="Filtrar por coleção"><NativeSelectOption value="all">Sem filtro</NativeSelectOption><NativeSelectOption value="17">Coleção 17</NativeSelectOption></NativeSelect></label>
+            <label className="space-y-1.5 text-xs font-medium text-[#656860]"><span className="flex items-center gap-1.5"><PackageCheck className="size-3.5" /> Coleção</span><NativeSelect className="w-full" value={collection} onChange={(event) => setCollection(event.target.value as CollectionId)} aria-label="Filtrar por coleção"><NativeSelectOption value="all">Sem filtro</NativeSelectOption><NativeSelectOption value="15">Coleção 15</NativeSelectOption><NativeSelectOption value="16">Coleção 16</NativeSelectOption><NativeSelectOption value="17">Coleção 17</NativeSelectOption><NativeSelectOption value="18">Coleção 18</NativeSelectOption></NativeSelect></label>
             <Button className="mt-auto h-8 bg-[#171817] px-3 text-white" onClick={() => {
               const next = { month, store, collection };
               const sameFilters = appliedFilters.current?.month === month && appliedFilters.current.store === store && appliedFilters.current.collection === collection;

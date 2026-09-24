@@ -2,8 +2,9 @@ import { getStoreInventory, type StoreInventoryItem } from './store-inventory';
 import { getShipments } from './shipments';
 import { displayProductName, getSoldItemEventsChunk } from './tiny';
 import { collection17ProductIdentity, isCollection17Product, normalizeProductName } from './collection-17';
+import { getCollectionCatalog, identifyCatalogProduct } from './collection-catalog';
 import { readPersistentCache, writePersistentCacheStrict } from './persistent-cache';
-import { getProductCosts, resolveProductCost } from './product-costs';
+import { getProductCosts, productCostKey, resolveProductCost } from './product-costs';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const STORE_LABELS = { jardins: 'Jardins', escritorio: 'E-commerce', jk: 'JK' } as const;
@@ -164,7 +165,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   const stores = (['jardins', 'escritorio', 'jk'] as const).filter(
     (store) => storeFilter === 'all' || store === storeFilter,
   );
-  const [inventory, costResult, datedShipmentsResult] = await Promise.all([
+  const [inventory, costResult, datedShipmentsResult, catalog] = await Promise.all([
     stores.some((store) => store !== 'escritorio')
       ? getStoreInventory()
       : Promise.resolve({ items: [] as StoreInventoryItem[], updatedAt: '', stale: false }),
@@ -177,6 +178,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       shipments: [] as Shipment[],
       warning: 'As datas de envio não estão disponíveis; os indicadores de tempo não foram calculados.',
     })),
+    getCollectionCatalog(),
   ]);
   const shipments = inventory.items.filter((item) => storeFilter === 'all' || item.store === storeFilter);
   const slices = await Promise.all(stores.flatMap((store) => monthsBetween(SALES_START, new Date()).map(async (month) => ({
@@ -205,21 +207,25 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     datedShipmentsByStore.set(key, [...(datedShipmentsByStore.get(key) || []), shipment]);
   }
 
-  const shipmentGroups = new Map<string, { product: string; color: string; items: StoreInventoryItem[] }>();
+  const shipmentGroups = new Map<string, { product: string; color: string; collection: TurnoverRow['collection']; ambiguous: boolean; items: StoreInventoryItem[] }>();
   const saleGroups = new Map<string, SoldItemEvent[]>();
   for (const item of shipments) {
+    const catalogMatch = identifyCatalogProduct(catalog, item.product);
     const identity = collection17ProductIdentity(item.product);
-    const product = identity?.product || displayProductName(item.product);
-    const color = identity?.color || 'Sem cor';
+    const product = catalogMatch?.product || identity?.product || displayProductName(item.product);
+    const color = catalogMatch?.color || identity?.color || 'Sem cor';
+    const collection = catalogMatch?.collection || (isCollection17Product(item.product) ? '17' : 'other');
     const key = `${item.store}|${normalizeProductName(product)}|${normalizeProductName(color)}`;
-    const group = shipmentGroups.get(key) || { product, color, items: [] };
+    const group = shipmentGroups.get(key) || { product, color, collection, ambiguous: Boolean(catalogMatch?.ambiguous), items: [] };
+    group.ambiguous ||= Boolean(catalogMatch?.ambiguous);
     group.items.push(item);
     shipmentGroups.set(key, group);
   }
   for (const item of events) {
+    const catalogMatch = identifyCatalogProduct(catalog, item.productKey);
     const identity = collection17ProductIdentity(item.productKey);
-    const product = identity?.product || displayProductName(item.productKey);
-    const color = identity?.color || 'Sem cor';
+    const product = catalogMatch?.product || identity?.product || displayProductName(item.productKey);
+    const color = catalogMatch?.color || identity?.color || 'Sem cor';
     const key = `${item.store}|${normalizeProductName(product)}|${normalizeProductName(color)}`;
     saleGroups.set(key, [...(saleGroups.get(key) || []), item]);
   }
@@ -234,9 +240,10 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     const sales = saleGroups.get(key) || [];
     if (!group) {
       const firstSale = sales[0];
+      const catalogMatch = identifyCatalogProduct(catalog, firstSale.productKey);
       const identity = collection17ProductIdentity(firstSale.productKey);
-      const product = identity?.product || displayProductName(firstSale.productKey);
-      const color = identity?.color || 'Sem cor';
+      const product = catalogMatch?.product || identity?.product || displayProductName(firstSale.productKey);
+      const color = catalogMatch?.color || identity?.color || 'Sem cor';
       const sold = sales.reduce((sum, item) => sum + item.quantity, 0);
       const netRevenue = sales.reduce((sum, item) => sum + (Number(item.revenue) || 0), 0);
       const salesByDate: Record<string, number> = {};
@@ -244,14 +251,16 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
         const saleDate = dateKey(sale.date);
         salesByDate[saleDate] = (salesByDate[saleDate] || 0) + sale.quantity;
       }
-      const unitCost = resolveProductCost(costResult.costs, product, color);
+      const unitCost = catalogMatch?.ambiguous
+        ? costResult.costs.get(productCostKey(product, color))
+        : resolveProductCost(costResult.costs, product, color);
       const cmv = unitCost == null ? null : unitCost * sold;
       const grossProfit = cmv == null ? null : netRevenue - cmv;
       return {
         product,
         baseProduct: product,
         color,
-        collection: isCollection17Product(firstSale.productKey) ? '17' : 'other',
+        collection: catalogMatch?.collection || (isCollection17Product(firstSale.productKey) ? '17' : 'other'),
         store: firstSale.store,
         storeLabel: STORE_LABELS[firstSale.store],
         inventoryTracked: false,
@@ -274,7 +283,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
         missingCost: unitCost == null,
       } satisfies TurnoverRow;
     }
-    const { items, product, color } = group;
+    const { items, product, color, collection, ambiguous } = group;
     const sent = items.reduce((sum, item) => sum + item.quantity, 0);
     const result = salesResult(sales);
     const entries = items.reduce((sum, item) => sum + item.entries, 0);
@@ -282,7 +291,9 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     const result1 = exits - result.sold;
     const received = entries - result1;
     const store = items[0].store;
-    const unitCost = resolveProductCost(costResult.costs, product, color);
+    const unitCost = ambiguous
+      ? costResult.costs.get(productCostKey(product, color))
+      : resolveProductCost(costResult.costs, product, color);
     const cmv = unitCost == null ? null : unitCost * result.sold;
     const currentStock = sent - result.sold;
     const inventoryCost = unitCost == null ? null : unitCost * Math.max(currentStock, 0);
@@ -294,7 +305,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       product,
       baseProduct: product,
       color,
-      collection: isCollection17Product(items[0].product) ? '17' : 'other',
+      collection,
       store,
       storeLabel: STORE_LABELS[store],
       inventoryTracked: true,

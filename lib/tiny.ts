@@ -1,4 +1,5 @@
-import { isCollection17Product, normalizeProductName } from './collection-17';
+import { normalizeProductName } from './collection-17';
+import { getCollectionCatalog, identifyCatalogProduct, type CollectionCatalog } from './collection-catalog';
 import { readPersistentCache, writePersistentCacheStrict } from './persistent-cache';
 import type {
   CollectionId,
@@ -216,7 +217,7 @@ export function displayProductName(description: string) {
   return name;
 }
 
-function summarizeStore(store: Exclude<StoreId, 'all'>, orders: TinyOrder[], collection: CollectionId) {
+function summarizeStore(store: Exclude<StoreId, 'all'>, orders: TinyOrder[], collection: CollectionId, catalog: CollectionCatalog | null) {
   let revenue = 0;
   let pieces = 0;
   const orderIds = new Set<string>();
@@ -230,7 +231,7 @@ function summarizeStore(store: Exclude<StoreId, 'all'>, orders: TinyOrder[], col
     for (const wrapper of order.itens || []) {
       const item = wrapper.item;
       const description = item.descricao || 'Produto sem descrição';
-      if (collection === '17' && !isCollection17Product(description)) continue;
+      if (collection !== 'all' && (!catalog || identifyCatalogProduct(catalog, description)?.collection !== collection)) continue;
       const quantity = numberValue(item.quantidade);
       const itemRevenue = quantity * numberValue(item.valor_unitario);
       if (quantity <= 0) continue;
@@ -274,6 +275,7 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
     (store) => storeFilter === 'all' || store === storeFilter,
   );
   const warnings: string[] = [];
+  const catalog = collection === 'all' ? null : await getCollectionCatalog();
 
   const summaries = await Promise.all(
     stores.map(async (store) => {
@@ -283,10 +285,10 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
       try {
         const result = await loadStoreOrders(store, month, token, start, end);
         if (result.stale) warnings.push(`${config.label}: exibindo a última atualização salva enquanto o Tiny se recupera`);
-        return summarizeStore(store, result.orders, collection);
+        return summarizeStore(store, result.orders, collection, catalog);
       } catch (error) {
         warnings.push(`${config.label}: ${error instanceof Error ? error.message : 'erro de integração'}`);
-        return summarizeStore(store, [], collection);
+        return summarizeStore(store, [], collection, catalog);
       }
     }),
   );
@@ -355,7 +357,7 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
     sellers,
     updatedAt: new Date().toISOString(),
     periodLabel,
-    collectionLabel: collection === '17' ? 'Coleção 17' : 'Todas as coleções',
+    collectionLabel: collection === 'all' ? 'Todas as coleções' : `Coleção ${collection}`,
     warnings: warnings.length ? warnings : undefined,
   };
 }

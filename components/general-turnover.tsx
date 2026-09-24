@@ -26,7 +26,7 @@ type Filters = {
   end: string;
   store: TurnoverStoreId;
   mode: 'general' | 'collection';
-  collection: '17' | 'other';
+  collection: '15' | '16' | '17' | '18' | 'other';
 };
 
 export function GeneralTurnover({ active }: { active: boolean }) {
@@ -166,7 +166,10 @@ export function GeneralTurnover({ active }: { active: boolean }) {
         <label className="space-y-1.5 text-sm font-medium text-[#656860]">
           <span>Coleção</span>
           <NativeSelect disabled={filters.mode === 'general'} value={filters.collection} onChange={(event) => setFilters((current) => ({ ...current, collection: event.target.value as Filters['collection'] }))}>
+            <NativeSelectOption value="15">Coleção 15</NativeSelectOption>
+            <NativeSelectOption value="16">Coleção 16</NativeSelectOption>
             <NativeSelectOption value="17">Coleção 17</NativeSelectOption>
+            <NativeSelectOption value="18">Coleção 18</NativeSelectOption>
             <NativeSelectOption value="other">Outras / não identificadas</NativeSelectOption>
           </NativeSelect>
         </label>
@@ -207,9 +210,9 @@ export function GeneralTurnover({ active }: { active: boolean }) {
             </tr></thead>
             <tbody className="divide-y divide-[#ecece6]">
               {data?.rows.length ? data.rows.map((row) => (
-                <tr key={row.product} className="hover:bg-[#fafaf7]">
+                <tr key={`${row.collection}|${row.product}`} className="hover:bg-[#fafaf7]">
                   <td className="px-5 py-4 font-medium">{row.product}</td>
-                  <td className="px-4 py-4 text-[#666a62]">{row.collection === '17' ? 'Coleção 17' : 'Outra / não identificada'}</td>
+                  <td className="px-4 py-4 text-[#666a62]">{row.collection === 'other' ? 'Outra / não identificada' : `Coleção ${row.collection}`}</td>
                   <td className="px-4 py-4 text-right tabular-nums">{row.sent == null ? '—' : integer.format(row.sent)}</td>
                   <td className="px-4 py-4 text-right font-semibold tabular-nums">{integer.format(row.sold)}</td>
                   <td className="px-4 py-4 text-right tabular-nums">{row.currentStock == null ? 'Sem registro de envio' : integer.format(row.currentStock)}</td>

@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { getProductSalePrice } from '@/lib/product-sale-prices';
 import { getProductEntry } from '@/lib/product-entries';
 import type {
+  TurnoverCollectionId,
   TurnoverResponse,
   TurnoverRow,
   TurnoverStoreId,
@@ -965,7 +966,7 @@ export function InventoryTurnover({
   mode?: 'turnover' | 'commercial';
 }) {
   const [store, setStore] = useState<TurnoverStoreId>('all');
-  const [collection, setCollection] = useState<'all' | '17'>('all');
+  const [collection, setCollection] = useState<'all' | Exclude<TurnoverCollectionId, 'other'>>('all');
   const [search, setSearch] = useState('');
   const [data, setData] = useState<TurnoverResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1401,9 +1402,12 @@ export function InventoryTurnover({
           {!commercialMode ? (
             <label htmlFor="turnover-collection" className="space-y-1.5 text-xs font-medium text-[#656860]">
               <span className="flex items-center gap-1.5"><PackageCheck className="size-3.5" /> Coleção</span>
-              <NativeSelect id="turnover-collection" className="w-full" value={collection} onChange={(event) => setCollection(event.target.value as 'all' | '17')}>
+              <NativeSelect id="turnover-collection" className="w-full" value={collection} onChange={(event) => setCollection(event.target.value as typeof collection)}>
                 <NativeSelectOption value="all">Geral</NativeSelectOption>
+                <NativeSelectOption value="15">Coleção 15</NativeSelectOption>
+                <NativeSelectOption value="16">Coleção 16</NativeSelectOption>
                 <NativeSelectOption value="17">Coleção 17</NativeSelectOption>
+                <NativeSelectOption value="18">Coleção 18</NativeSelectOption>
               </NativeSelect>
             </label>
           ) : null}

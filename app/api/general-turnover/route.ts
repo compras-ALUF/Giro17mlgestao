@@ -17,12 +17,12 @@ export async function GET(request: Request) {
   const collection = params.get('collection') || 'all';
   if (!validDate(start) || !validDate(end) || start > end ||
     !['all', 'jardins', 'escritorio', 'jk'].includes(store) ||
-    !['all', '17', 'other'].includes(collection)) {
+    !['all', '15', '16', '17', '18', 'other'].includes(collection)) {
     return Response.json({ error: 'Período, loja ou coleção inválidos.' }, { status: 400 });
   }
   try {
     const result = await getGeneralTurnover(
-      start, end, store as TurnoverStoreId, collection as 'all' | '17' | 'other',
+      start, end, store as TurnoverStoreId, collection as 'all' | '15' | '16' | '17' | '18' | 'other',
     );
     return Response.json(result, { headers: { 'cache-control': 'private, no-store' } });
   } catch (error) {

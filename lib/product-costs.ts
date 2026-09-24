@@ -1,4 +1,5 @@
 import { normalizeProductName } from './collection-17';
+import { getCollectionCatalog } from './collection-catalog';
 
 const SHEET_ID = '1IY26JUvRDiRzQVObKY2VzapQhk0jDD9QXNB7YnnHT4g';
 const SHEET_GID = '0';
@@ -320,9 +321,18 @@ async function fetchProductCosts(): Promise<ProductCostsResult> {
 export async function getProductCosts(): Promise<ProductCostsResult> {
   if (cache && cache.expiresAt > Date.now()) return { costs: cache.costs, updatedAt: cache.updatedAt };
   if (!inFlight) {
-    inFlight = fetchProductCosts()
-      .catch(() => ({ costs: new Map(FALLBACK_PRODUCT_COSTS), updatedAt: new Date().toISOString() }))
-      .then((result) => {
+    inFlight = Promise.all([
+      fetchProductCosts().catch(() => ({ costs: new Map(FALLBACK_PRODUCT_COSTS), updatedAt: new Date().toISOString() })),
+      getCollectionCatalog(),
+    ])
+      .then(([result, catalog]) => {
+        // Keep every existing CMV. Fill only absent product/color pairs whose
+        // costs do not conflict between collection tabs.
+        const costs = new Map(result.costs);
+        for (const [key, cost] of catalog.unambiguousCosts) {
+          if (!costs.has(key)) costs.set(key, cost);
+        }
+        result = { ...result, costs };
         cache = { ...result, expiresAt: Date.now() + CACHE_MS };
         return result;
       })

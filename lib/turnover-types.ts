@@ -1,5 +1,5 @@
 export type TurnoverStoreId = 'all' | 'jardins' | 'escritorio' | 'jk';
-export type TurnoverCollectionId = '17' | 'other';
+export type TurnoverCollectionId = '15' | '16' | '17' | '18' | 'other';
 
 export type TurnoverRow = {
   product: string;
