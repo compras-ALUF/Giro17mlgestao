@@ -135,7 +135,7 @@ function csvNumber(value: number | null, fractionDigits = 0) {
 function downloadTurnoverCsv(rows: TurnoverRow[], store: TurnoverStoreId) {
   const headers = [
     'Produto', 'Cor', 'Entrada', 'Saldo', 'Peças vendidas',
-    'Estoque atual', 'Taxa de giro (%)', 'Dias em estoque',
+    'Recebido', 'Estoque atual', 'Taxa de giro (%)', 'Dias em estoque',
     'Faturamento líquido (R$)', 'CMV (R$)', 'Lucro bruto (R$)',
     'Margem bruta (%)',
   ];
@@ -147,6 +147,7 @@ function downloadTurnoverCsv(rows: TurnoverRow[], store: TurnoverStoreId) {
       csvNumber(getProductEntry(row.product, row.color)),
       csvNumber(row.inventoryTracked ? row.sent : null),
       csvNumber(row.sold),
+      csvNumber(row.inventoryTracked ? row.received : null),
       csvNumber(row.inventoryTracked ? row.currentStock : null),
       csvNumber(row.inventoryTracked ? row.turnoverRate : null, 1),
       csvNumber(row.averageDays, 1),
@@ -181,6 +182,7 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
       const first = group[0];
       const inventoryRows = group.filter((row) => row.inventoryTracked);
       const sent = group.reduce((sum, row) => sum + row.sent, 0);
+      const received = inventoryRows.reduce((sum, row) => sum + row.received, 0);
       const sold = group.reduce((sum, row) => sum + row.sold, 0);
       const currentStock = group.reduce((sum, row) => sum + row.currentStock, 0);
       const inventorySold = inventoryRows.reduce((sum, row) => sum + row.sold, 0);
@@ -233,6 +235,7 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
         storeLabel: 'Lojas unificadas',
         inventoryTracked: inventoryRows.length > 0,
         sent,
+        received,
         sold,
         currentStock,
         turnoverRate: sent > 0 ? (inventorySold / sent) * 100 : 0,
@@ -837,7 +840,7 @@ function InventoryRowsTable({
                             Recebido
                           </p>
                           <p className="mt-1 font-semibold">
-                            {stockPending ? '…' : row.inventoryTracked ? decimal.format(row.currentStock) : '—'}
+                            {stockPending ? '…' : row.inventoryTracked ? decimal.format(row.received) : '—'}
                           </p>
                         </div>
                         <div>
@@ -1680,7 +1683,7 @@ export function InventoryTurnover({
       )}
       <footer className="mt-6 flex flex-col justify-between gap-2 border-t border-[#dbdcd5] pt-5 text-xs text-[#777a72] sm:flex-row">
         <p>
-          Estoque atual = entradas − saídas da planilha − vendas do Tiny desde 01/01/2026. O tempo considera somente vendas vinculadas a envios com data identificada.
+          Recebido = entradas − (saídas da planilha − vendas do Tiny). Estoque atual = entradas − saídas da planilha − vendas do Tiny desde 01/01/2026. O tempo considera somente vendas vinculadas a envios com data identificada.
         </p>
         <p>
           {data

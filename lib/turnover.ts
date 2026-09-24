@@ -256,6 +256,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
         storeLabel: STORE_LABELS[firstSale.store],
         inventoryTracked: false,
         sent: 0,
+        received: 0,
         sold,
         currentStock: 0,
         turnoverRate: 0,
@@ -276,6 +277,10 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     const { items, product, color } = group;
     const sent = items.reduce((sum, item) => sum + item.quantity, 0);
     const result = salesResult(sales);
+    const entries = items.reduce((sum, item) => sum + item.entries, 0);
+    const exits = items.reduce((sum, item) => sum + item.exits, 0);
+    const result1 = exits - result.sold;
+    const received = entries - result1;
     const store = items[0].store;
     const unitCost = resolveProductCost(costResult.costs, product, color);
     const cmv = unitCost == null ? null : unitCost * result.sold;
@@ -294,6 +299,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       storeLabel: STORE_LABELS[store],
       inventoryTracked: true,
       sent,
+      received,
       sold: result.sold,
       currentStock,
       turnoverRate: sent > 0 ? (result.sold / sent) * 100 : 0,
