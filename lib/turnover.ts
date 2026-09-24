@@ -1,7 +1,7 @@
 import { getStoreInventory, type StoreInventoryItem } from './store-inventory';
 import { getShipments } from './shipments';
 import { displayProductName, getSoldItemEventsChunk } from './tiny';
-import { collection17ProductIdentity, normalizeProductName } from './collection-17';
+import { collection17ProductIdentity, isCollection17Product, normalizeProductName } from './collection-17';
 import { readPersistentCache, writePersistentCacheStrict } from './persistent-cache';
 import { getProductCosts, resolveProductCost } from './product-costs';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
@@ -251,6 +251,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
         product,
         baseProduct: product,
         color,
+        collection: isCollection17Product(firstSale.productKey) ? '17' : 'other',
         store: firstSale.store,
         storeLabel: STORE_LABELS[firstSale.store],
         inventoryTracked: false,
@@ -288,6 +289,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       product,
       baseProduct: product,
       color,
+      collection: isCollection17Product(items[0].product) ? '17' : 'other',
       store,
       storeLabel: STORE_LABELS[store],
       inventoryTracked: true,

@@ -1,9 +1,11 @@
 export type TurnoverStoreId = 'all' | 'jardins' | 'escritorio' | 'jk';
+export type TurnoverCollectionId = '17' | 'other';
 
 export type TurnoverRow = {
   product: string;
   baseProduct: string;
   color: string;
+  collection: TurnoverCollectionId;
   store: Exclude<TurnoverStoreId, 'all'>;
   storeLabel: string;
   inventoryTracked: boolean;

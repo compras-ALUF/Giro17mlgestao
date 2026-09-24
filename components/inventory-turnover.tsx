@@ -26,6 +26,7 @@ import { getProductSalePrice } from '@/lib/product-sale-prices';
 import { getProductEntry } from '@/lib/product-entries';
 import type {
   TurnoverResponse,
+  TurnoverCollectionId,
   TurnoverRow,
   TurnoverStoreId,
 } from '@/lib/turnover-types';
@@ -963,6 +964,7 @@ export function InventoryTurnover({
   mode?: 'turnover' | 'commercial';
 }) {
   const [store, setStore] = useState<TurnoverStoreId>('all');
+  const [collection, setCollection] = useState<TurnoverCollectionId | 'all'>('all');
   const [search, setSearch] = useState('');
   const [data, setData] = useState<TurnoverResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1179,13 +1181,14 @@ export function InventoryTurnover({
       data?.rows.filter(
         (row) =>
           (store === 'all' || row.store === store) &&
+          (commercialMode || collection === 'all' || row.collection === collection) &&
           (!query ||
             `${row.product} ${row.color} ${row.storeLabel}`
               .toLocaleLowerCase('pt-BR')
               .includes(query)),
       ) || []
     );
-  }, [data, search, store]);
+  }, [collection, commercialMode, data, search, store]);
 
   const commercialPeriods = useMemo(() => {
     const periods = new Map<string, { start: string; end: string }>();
@@ -1359,7 +1362,7 @@ export function InventoryTurnover({
     [filteredTurnoverRows],
   );
   const columnFiltersActive = Object.values(columnFilters).some(Boolean);
-  const searchActive = Boolean(search.trim()) || columnFiltersActive;
+  const searchActive = Boolean(search.trim()) || columnFiltersActive || (!commercialMode && collection !== 'all');
   const salesOnlyStore = store === 'escritorio';
   const periodActive = commercialMode && activeCommercialPeriod !== 'all';
   // Saved months remain visible, explicitly marked as partial until backfill finishes.
@@ -1378,7 +1381,7 @@ export function InventoryTurnover({
           </h1>
         </div>
         <div
-          className={`grid gap-3 ${commercialMode ? 'sm:grid-cols-[150px_minmax(200px,1fr)_190px_auto] lg:min-w-[820px]' : 'sm:grid-cols-[180px_minmax(220px,1fr)_auto] lg:min-w-[620px]'}`}
+          className={`grid gap-3 ${commercialMode ? 'sm:grid-cols-[150px_minmax(200px,1fr)_190px_auto] lg:min-w-[820px]' : 'sm:grid-cols-[150px_180px_minmax(220px,1fr)_auto] lg:min-w-[820px]'}`}
         >
           <label
             htmlFor="turnover-store"
@@ -1401,6 +1404,16 @@ export function InventoryTurnover({
               <NativeSelectOption value="jk">JK</NativeSelectOption>
             </NativeSelect>
           </label>
+          {!commercialMode ? (
+            <label htmlFor="turnover-collection" className="space-y-1.5 text-xs font-medium text-[#656860]">
+              <span className="flex items-center gap-1.5"><PackageCheck className="size-3.5" /> Coleção</span>
+              <NativeSelect id="turnover-collection" className="w-full" value={collection} onChange={(event) => setCollection(event.target.value as TurnoverCollectionId | 'all')}>
+                <NativeSelectOption value="all">Todas</NativeSelectOption>
+                <NativeSelectOption value="17">Coleção 17</NativeSelectOption>
+                <NativeSelectOption value="other">Outras / não identificadas</NativeSelectOption>
+              </NativeSelect>
+            </label>
+          ) : null}
           <label
             htmlFor="turnover-search"
             className="space-y-1.5 text-xs font-medium text-[#656860]"
