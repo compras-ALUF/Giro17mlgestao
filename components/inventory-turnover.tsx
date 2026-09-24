@@ -185,7 +185,6 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
       const received = inventoryRows.reduce((sum, row) => sum + row.received, 0);
       const sold = group.reduce((sum, row) => sum + row.sold, 0);
       const currentStock = group.reduce((sum, row) => sum + row.currentStock, 0);
-      const inventorySold = inventoryRows.reduce((sum, row) => sum + row.sold, 0);
       const timedRows = group.filter((row) => row.timedSold > 0 && row.averageDays != null);
       const timedSold = timedRows.reduce((sum, row) => sum + row.timedSold, 0);
       const averageDays = timedSold
@@ -238,7 +237,7 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
         received,
         sold,
         currentStock,
-        turnoverRate: received > 0 ? (inventorySold / received) * 100 : 0,
+        turnoverRate: received > 0 ? (sold / received) * 100 : 0,
         averageDays,
         timedSold,
         timedGrossProfit: profitRows.length ? timedGrossProfit : null,
@@ -1293,17 +1292,6 @@ export function InventoryTurnover({
         ) || 0)
       );
     }, 0);
-    const inventorySold = summaryRows.reduce((sum, row) => {
-      if (!row.inventoryTracked) return sum;
-      if (!commercialMode) return sum + row.sold;
-      return (
-        sum +
-        (salesDuringAction(
-          row,
-          commercialActions[`${row.store}|${row.product}|${row.color}`],
-        ) || 0)
-      );
-    }, 0);
     const received = summaryRows.reduce(
       (sum, row) => sum + (row.inventoryTracked ? row.received : 0),
       0,
@@ -1337,7 +1325,7 @@ export function InventoryTurnover({
       sent,
       sold,
       currentStock: summaryRows.reduce((sum, row) => sum + row.currentStock, 0),
-      turnoverRate: received > 0 ? (inventorySold / received) * 100 : 0,
+      turnoverRate: received > 0 ? (sold / received) * 100 : 0,
       averageDays,
       netRevenue,
       cmv,
