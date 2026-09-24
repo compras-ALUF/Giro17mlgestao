@@ -225,9 +225,9 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   }
 
   const rowKeys = new Set(shipmentGroups.keys());
-  for (const [key, sales] of saleGroups) {
-    if (sales[0]?.store === 'escritorio') rowKeys.add(key);
-  }
+  // Every eligible Tiny sale contributes to "Peças vendidas", even when its
+  // product is absent from the stock sheet (or has no remaining stock).
+  for (const key of saleGroups.keys()) rowKeys.add(key);
 
   const rows: TurnoverRow[] = [...rowKeys].map((key) => {
     const group = shipmentGroups.get(key);
@@ -251,8 +251,8 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
         product,
         baseProduct: product,
         color,
-        store: 'escritorio',
-        storeLabel: STORE_LABELS.escritorio,
+        store: firstSale.store,
+        storeLabel: STORE_LABELS[firstSale.store],
         inventoryTracked: false,
         sent: 0,
         sold,

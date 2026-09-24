@@ -1178,13 +1178,14 @@ export function InventoryTurnover({
     return (
       data?.rows.filter(
         (row) =>
-          !query ||
-          `${row.product} ${row.color} ${row.storeLabel}`
-            .toLocaleLowerCase('pt-BR')
-            .includes(query),
+          (store === 'all' || row.store === store) &&
+          (!query ||
+            `${row.product} ${row.color} ${row.storeLabel}`
+              .toLocaleLowerCase('pt-BR')
+              .includes(query)),
       ) || []
     );
-  }, [data, search]);
+  }, [data, search, store]);
 
   const commercialPeriods = useMemo(() => {
     const periods = new Map<string, { start: string; end: string }>();
