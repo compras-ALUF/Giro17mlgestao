@@ -8,7 +8,9 @@ const { d1, r2 } = hostingConfig;
 
 // Never send a placeholder UUID to Cloudflare. A D1 binding is only emitted
 // when the deployment environment provides a real database ID.
-const configuredD1DatabaseId = process.env.CLOUDFLARE_D1_DATABASE_ID?.trim();
+const configuredD1DatabaseId =
+  process.env.CLOUDFLARE_D1_DATABASE_ID?.trim() ||
+  'dcfcd185-b155-4fed-a4a7-3f57f2206f54';
 const hasValidD1DatabaseId = Boolean(
   configuredD1DatabaseId &&
     configuredD1DatabaseId !== '00000000-0000-4000-8000-000000000000',
