@@ -151,11 +151,15 @@ async function getOrderDetails(token: string, orders: TinyOrderSummary[]) {
 type SalesOrderProgress = {
   version: number;
   orders: TinyOrderSummary[];
+  situationIndex: number;
+  page: number;
+  totalPages: number;
+  listingComplete: boolean;
   nextIndex: number;
   details: TinyOrder[];
 };
 
-const SALES_SYNC_VERSION = 1;
+const SALES_SYNC_VERSION = 2;
 const SALES_DETAIL_BATCH = 8;
 
 /**
@@ -180,9 +184,43 @@ export async function syncSalesStoreChunk(
     await writePersistentCache(progressKey, null);
   }
   if (!progress || progress.version !== SALES_SYNC_VERSION) {
-    const orders = await listOrders(store, token, start, end);
-    progress = { version: SALES_SYNC_VERSION, orders, nextIndex: 0, details: [] };
+    progress = {
+      version: SALES_SYNC_VERSION,
+      orders: [],
+      situationIndex: 0,
+      page: 1,
+      totalPages: 1,
+      listingComplete: false,
+      nextIndex: 0,
+      details: [],
+    };
+  }
+
+  // Uma página por invocação evita que uma conta com muitos pedidos estoure o
+  // limite antes mesmo de começar a consultar os detalhes.
+  if (!progress.listingComplete) {
+    const situation = STORE_SITUATIONS[store][progress.situationIndex];
+    const data = await tinyRequest<TinyEnvelope>('pedidos.pesquisa.php', token, {
+      dataInicial: start,
+      dataFinal: end,
+      situacao: situation,
+      pagina: String(progress.page),
+    });
+    const known = new Set(progress.orders.map((order) => String(order.id)));
+    for (const wrapper of data.retorno?.pedidos || []) {
+      if (!known.has(String(wrapper.pedido.id))) progress.orders.push(wrapper.pedido);
+    }
+    progress.totalPages = Number(data.retorno?.numero_paginas || 1);
+    if (progress.page >= progress.totalPages) {
+      progress.situationIndex += 1;
+      progress.page = 1;
+      progress.totalPages = 1;
+    } else {
+      progress.page += 1;
+    }
+    if (progress.situationIndex >= STORE_SITUATIONS[store].length) progress.listingComplete = true;
     await writePersistentCacheStrict(progressKey, progress);
+    return { complete: false, processed: 0, total: progress.orders.length };
   }
 
   const batch = progress.orders.slice(progress.nextIndex, progress.nextIndex + SALES_DETAIL_BATCH);
