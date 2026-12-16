@@ -139,6 +139,18 @@ export function SalesDashboard() {
     return () => window.clearTimeout(timer);
   }, [loadSales]);
 
+  // O Worker Free sincroniza os detalhes do Tiny em lotes para permanecer
+  // abaixo de 50 sub-requisições. Enquanto houver progresso pendente, consulta
+  // novamente sem forçar uma nova sincronização.
+  useEffect(() => {
+    if (!data?.syncing || !appliedFilters.current) return;
+    const filters = appliedFilters.current;
+    const timer = window.setTimeout(() => {
+      void loadSales(filters).catch(() => undefined);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [data?.syncing, loadSales]);
+
   useEffect(() => {
     if (!data || activeTab !== 'sales') return;
     const controller = new AbortController();

@@ -1,6 +1,6 @@
 import { normalizeProductName } from './collection-17';
 import { getCollectionCatalog, identifyCatalogProduct, type CollectionCatalog } from './collection-catalog';
-import { readPersistentCache, writePersistentCacheStrict } from './persistent-cache';
+import { readPersistentCache, writePersistentCache, writePersistentCacheStrict } from './persistent-cache';
 import type {
   CollectionId,
   ProductSale,
@@ -148,6 +148,60 @@ async function getOrderDetails(token: string, orders: TinyOrderSummary[]) {
   return details;
 }
 
+type SalesOrderProgress = {
+  version: number;
+  orders: TinyOrderSummary[];
+  nextIndex: number;
+  details: TinyOrder[];
+};
+
+const SALES_SYNC_VERSION = 1;
+const SALES_DETAIL_BATCH = 8;
+
+/**
+ * Sincroniza detalhes em lotes. O Tiny exige uma chamada para cada pedido e o
+ * Workers Free encerra uma invocação após 50 sub-requisições. O progresso fica
+ * no D1 para que a próxima chamada continue de onde parou.
+ */
+export async function syncSalesStoreChunk(
+  store: Exclude<StoreId, 'all'>,
+  month: string,
+  token: string,
+  start: string,
+  end: string,
+  forceRefresh = false,
+) {
+  const progressKey = `sales-progress:${store}:${month}`;
+  const ordersKey = `sales-orders:${store}:${month}`;
+  let progress = await readPersistentCache<SalesOrderProgress>(progressKey);
+
+  if (forceRefresh && progress) {
+    progress = null;
+    await writePersistentCache(progressKey, null);
+  }
+  if (!progress || progress.version !== SALES_SYNC_VERSION) {
+    const orders = await listOrders(store, token, start, end);
+    progress = { version: SALES_SYNC_VERSION, orders, nextIndex: 0, details: [] };
+    await writePersistentCacheStrict(progressKey, progress);
+  }
+
+  const batch = progress.orders.slice(progress.nextIndex, progress.nextIndex + SALES_DETAIL_BATCH);
+  const details = await getOrderDetails(token, batch);
+  progress.details.push(...details);
+  progress.nextIndex += batch.length;
+
+  if (progress.nextIndex < progress.orders.length) {
+    await writePersistentCacheStrict(progressKey, progress);
+    return { complete: false, processed: progress.nextIndex, total: progress.orders.length };
+  }
+
+  const storeOrders = store === 'escritorio' ? progress.details.filter(isDizyCommerceOrder) : progress.details;
+  orderCache.set(`${store}:${month}`, { orders: storeOrders, expiresAt: Date.now() + cacheDuration(month) });
+  await writePersistentCacheStrict(ordersKey, storeOrders);
+  await writePersistentCache(progressKey, null);
+  return { complete: true, processed: progress.nextIndex, total: progress.orders.length };
+}
+
 function cacheDuration(month: string) {
   const now = new Date();
   const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -170,6 +224,12 @@ async function loadStoreOrders(
   const key = `${store}:${month}`;
   const cached = orderCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return { orders: cached.orders, stale: false };
+
+  const persisted = await readPersistentCache<TinyOrder[]>(`sales-orders:${store}:${month}`);
+  if (persisted) {
+    orderCache.set(key, { orders: persisted, expiresAt: Date.now() + cacheDuration(month) });
+    return { orders: persisted, stale: false };
+  }
 
   let pending = inFlightLoads.get(key);
   if (!pending) {

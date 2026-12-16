@@ -1,4 +1,4 @@
-import { getSales } from '@/lib/tiny';
+import { getSales, syncSalesStoreChunk } from '@/lib/tiny';
 import { acquireCacheRefreshLease, readPersistentCache, writePersistentCache } from '@/lib/persistent-cache';
 import type { CollectionId, SalesResponse, StoreId } from '@/lib/sales-types';
 
@@ -19,6 +19,11 @@ export async function GET(request: Request) {
   const refresh = searchParams.get('refresh') === '1';
   const background = searchParams.get('background') === '1';
 
+  const [year, monthNumber] = month.split('-').map(Number);
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  const start = `01/${String(monthNumber).padStart(2, '0')}/${year}`;
+  const end = `${String(lastDay).padStart(2, '0')}/${String(monthNumber).padStart(2, '0')}/${year}`;
+
   try {
     const saved = await readPersistentCache<SalesResponse>(key);
     const currentMonth = new Date().toISOString().slice(0, 7);
@@ -32,6 +37,38 @@ export async function GET(request: Request) {
     }
     if (background && !(await acquireCacheRefreshLease(key, 10 * 60_000))) {
       return new Response(null, { status: 202 });
+    }
+
+    const stores = (['jardins', 'escritorio', 'jk'] as const).filter(
+      (candidate) => store === 'all' || candidate === store,
+    );
+    const pending: string[] = [];
+    for (const candidate of stores) {
+      const tokenName = candidate === 'jardins'
+        ? 'TINY_TOKEN_JARDINS'
+        : candidate === 'jk' ? 'TINY_TOKEN_JK' : 'TINY_TOKEN_ESCRITORIO';
+      const token = process.env[tokenName];
+      if (!token) continue;
+      const chunk = await syncSalesStoreChunk(candidate, month, token, start, end, refresh && !background);
+      if (!chunk.complete) pending.push(`${candidate}:${chunk.processed}/${chunk.total}`);
+    }
+    if (pending.length) {
+      const periodLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
+        .format(new Date(year, monthNumber - 1, 1));
+      const placeholder: SalesResponse = saved || {
+        summary: { totalSold: 0, piecesSold: 0, averageSize: '—', averageTicket: 0, topColor: 'Não informada', orders: 0 },
+        products: [],
+        stores: [],
+        sellers: [],
+        updatedAt: new Date().toISOString(),
+        periodLabel,
+        collectionLabel: 'Coleção 17',
+      };
+      return Response.json({
+        ...placeholder,
+        syncing: true,
+        warnings: [`Sincronização em andamento (${pending.join(', ')}).`],
+      }, { headers: { 'cache-control': 'no-store' } });
     }
     const result = await getSales(month, store, collection);
     // Partial Tiny responses must not replace the last complete snapshot.

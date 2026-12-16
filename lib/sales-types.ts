@@ -41,4 +41,5 @@ export type SalesResponse = {
   periodLabel: string;
   collectionLabel: string;
   warnings?: string[];
+  syncing?: boolean;
 };
