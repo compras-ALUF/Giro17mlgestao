@@ -82,7 +82,9 @@ function summarizeRows(rows: TurnoverRow[]) {
     inventorySold,
     sold,
     currentStock: inventoryRows.reduce((sum, row) => sum + row.currentStock, 0),
-    turnoverRate: received > 0 ? (sold / received) * 100 : 0,
+    // Regra do Giro de Estoque: estoque inicial (entradas da planilha)
+    // dividido pela quantidade de peças vendidas.
+    turnoverRate: inventorySold > 0 ? (sent / inventorySold) * 100 : 0,
     averageDays,
     netRevenue,
     cmv,
@@ -317,10 +319,10 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       ? costResult.costs.get(productCostKey(product, color))
       : resolveProductCost(costResult.costs, product, color);
     const cmv = unitCost == null ? null : unitCost * result.sold;
-    const currentStock = entries - exits - result.sold;
     const inventorySold = typedExitStores.has(store)
       ? typedExitCounts.get(`${store}|${productCostKey(product, color)}`) || 0
       : result.sold;
+    const currentStock = entries - inventorySold;
     const inventoryCost = unitCost == null ? null : unitCost * Math.max(currentStock, 0);
     const grossProfit = cmv == null ? null : result.netRevenue - cmv;
     const datedShipments = [...new Set(items.map((item) => item.productKey))]
@@ -339,7 +341,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       received,
       sold: result.sold,
       currentStock,
-      turnoverRate: received > 0 ? (result.sold / received) * 100 : 0,
+      turnoverRate: inventorySold > 0 ? (entries / inventorySold) * 100 : 0,
       averageDays: timing.averageDays,
       timedSold: timing.timedSold,
       timedGrossProfit: timing.timedGrossProfit,

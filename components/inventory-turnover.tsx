@@ -239,7 +239,7 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
         received,
         sold,
         currentStock,
-        turnoverRate: received > 0 ? (sold / received) * 100 : 0,
+        turnoverRate: inventorySold > 0 ? (sent / inventorySold) * 100 : 0,
         averageDays,
         timedSold,
         timedGrossProfit: profitRows.length ? timedGrossProfit : null,
@@ -1328,7 +1328,7 @@ export function InventoryTurnover({
       inventorySold,
       sold,
       currentStock: summaryRows.reduce((sum, row) => sum + row.currentStock, 0),
-      turnoverRate: received > 0 ? (sold / received) * 100 : 0,
+      turnoverRate: inventorySold > 0 ? (sent / inventorySold) * 100 : 0,
       averageDays,
       netRevenue,
       cmv,
@@ -1514,10 +1514,10 @@ export function InventoryTurnover({
             salesOnlyStore
               ? 'Sem estoque-base para calcular o giro'
               : periodActive
-              ? 'Vendas do período divididas pelo recebido'
+              ? 'Estoque inicial dividido pelas peças vendidas'
               : searchActive
                 ? 'Giro calculado sobre a busca'
-                : 'Vendido dividido pelo recebido'
+                : 'Estoque inicial dividido pelas peças vendidas'
           }
           icon={RefreshCw}
           loading={loading}
