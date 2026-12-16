@@ -4,10 +4,15 @@ import vinext from 'vinext';
 import { defineConfig } from 'vite';
 import hostingConfig from './.openai/hosting.json';
 
-const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
-  '00000000-0000-4000-8000-000000000000';
-
 const { d1, r2 } = hostingConfig;
+
+// Never send a placeholder UUID to Cloudflare. A D1 binding is only emitted
+// when the deployment environment provides a real database ID.
+const configuredD1DatabaseId = process.env.CLOUDFLARE_D1_DATABASE_ID?.trim();
+const hasValidD1DatabaseId = Boolean(
+  configuredD1DatabaseId &&
+    configuredD1DatabaseId !== '00000000-0000-4000-8000-000000000000',
+);
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === 'seatbelt';
@@ -15,12 +20,12 @@ const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === 'seatbelt';
 const localBindingConfig = {
   main: 'vinext/server/fetch-handler',
   compatibility_flags: ['nodejs_compat'],
-  d1_databases: d1
+  d1_databases: d1 && hasValidD1DatabaseId
     ? [
         {
           binding: d1,
           database_name: 'site-creator-d1',
-          database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          database_id: configuredD1DatabaseId,
         },
       ]
     : [],
