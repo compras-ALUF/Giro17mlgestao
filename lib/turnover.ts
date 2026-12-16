@@ -5,6 +5,7 @@ import { collection17ProductIdentity, isCollection17Product, normalizeProductNam
 import { getCollectionCatalog, identifyCatalogProduct } from './collection-catalog';
 import { readPersistentCache, writePersistentCacheStrict } from './persistent-cache';
 import { getProductCosts, productCostKey, resolveProductCost } from './product-costs';
+import { getTinyV3TypedExitCounts } from './tiny-v3-inventory';
 import type { Shipment, SoldItemEvent, TurnoverResponse, TurnoverRow, TurnoverStoreId } from './turnover-types';
 
 const STORE_LABELS = { jardins: 'Jardins', escritorio: 'E-commerce', jk: 'JK' } as const;
@@ -54,6 +55,7 @@ function timedSales(shipments: Shipment[], sales: SoldItemEvent[], unitCost: num
 
 function summarizeRows(rows: TurnoverRow[]) {
   const sent = rows.reduce((sum, row) => sum + row.sent, 0);
+  const inventorySold = rows.reduce((sum, row) => sum + row.inventorySold, 0);
   const sold = rows.reduce((sum, row) => sum + row.sold, 0);
   const inventoryRows = rows.filter((row) => row.inventoryTracked);
   const received = inventoryRows.reduce((sum, row) => sum + row.received, 0);
@@ -77,6 +79,7 @@ function summarizeRows(rows: TurnoverRow[]) {
     : null;
   return {
     sent,
+    inventorySold,
     sold,
     currentStock: inventoryRows.reduce((sum, row) => sum + row.currentStock, 0),
     turnoverRate: received > 0 ? (sold / received) * 100 : 0,
@@ -180,6 +183,20 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     })),
     getCollectionCatalog(),
   ]);
+  const typedExitCounts = new Map<string, number>();
+  const typedExitStores = new Set<'jardins' | 'jk'>();
+  const typedExitWarnings: string[] = [];
+  for (const store of stores.filter((value): value is 'jardins' | 'jk' => value !== 'escritorio')) {
+    const productNames = inventory.items.filter((item) => item.store === store).map((item) => item.product);
+    if (!productNames.length) continue;
+    try {
+      const counts = await getTinyV3TypedExitCounts(store, productNames);
+      typedExitStores.add(store);
+      for (const [key, value] of counts) typedExitCounts.set(`${store}|${key}`, value);
+    } catch (error) {
+      typedExitWarnings.push(`${STORE_LABELS[store]}: lançamentos V3 com Tipo não disponíveis; mantendo o valor anterior de peças vendidas.`);
+    }
+  }
   const shipments = inventory.items.filter((item) => storeFilter === 'all' || item.store === storeFilter);
   const slices = await Promise.all(stores.flatMap((store) => monthsBetween(SALES_START, new Date()).map(async (month) => ({
     store,
@@ -199,6 +216,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     ...(costResult.warning ? [costResult.warning] : []),
     ...(inventory.stale ? ['A planilha de estoque não respondeu; exibindo a última leitura salva.'] : []),
     ...(datedShipmentsResult.warning ? [datedShipmentsResult.warning] : []),
+    ...typedExitWarnings,
   ];
 
   const datedShipmentsByStore = new Map<string, Shipment[]>();
@@ -265,6 +283,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
         storeLabel: STORE_LABELS[firstSale.store],
         inventoryTracked: false,
         sent: 0,
+        inventorySold: 0,
         received: 0,
         sold,
         currentStock: 0,
@@ -284,7 +303,10 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       } satisfies TurnoverRow;
     }
     const { items, product, color, collection, ambiguous } = group;
-    const sent = items.reduce((sum, item) => sum + item.quantity, 0);
+    // Estoque Inicial is the accumulated inbound quantity from Controle de
+    // Estoque > Lançamentos. Outbound movements are applied only to the
+    // current-stock calculation below.
+    const sent = items.reduce((sum, item) => sum + item.entries, 0);
     const result = salesResult(sales);
     const entries = items.reduce((sum, item) => sum + item.entries, 0);
     const exits = items.reduce((sum, item) => sum + item.exits, 0);
@@ -295,7 +317,10 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       ? costResult.costs.get(productCostKey(product, color))
       : resolveProductCost(costResult.costs, product, color);
     const cmv = unitCost == null ? null : unitCost * result.sold;
-    const currentStock = sent - result.sold;
+    const currentStock = entries - exits - result.sold;
+    const inventorySold = typedExitStores.has(store)
+      ? typedExitCounts.get(`${store}|${productCostKey(product, color)}`) || 0
+      : result.sold;
     const inventoryCost = unitCost == null ? null : unitCost * Math.max(currentStock, 0);
     const grossProfit = cmv == null ? null : result.netRevenue - cmv;
     const datedShipments = [...new Set(items.map((item) => item.productKey))]
@@ -310,6 +335,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       storeLabel: STORE_LABELS[store],
       inventoryTracked: true,
       sent,
+      inventorySold,
       received,
       sold: result.sold,
       currentStock,

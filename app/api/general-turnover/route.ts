@@ -14,10 +14,10 @@ export async function GET(request: Request) {
   const start = params.get('start') || '';
   const end = params.get('end') || '';
   const store = params.get('store') || 'all';
-  const collection = params.get('collection') || 'all';
+  const collection = params.get('collection') || '17';
   if (!validDate(start) || !validDate(end) || start > end ||
     !['all', 'jardins', 'escritorio', 'jk'].includes(store) ||
-    !['all', '15', '16', '17', '18', 'other'].includes(collection)) {
+    collection !== '17') {
     return Response.json({ error: 'Período, loja ou coleção inválidos.' }, { status: 400 });
   }
   try {

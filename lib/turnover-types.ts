@@ -10,6 +10,7 @@ export type TurnoverRow = {
   storeLabel: string;
   inventoryTracked: boolean;
   sent: number;
+  inventorySold: number;
   received: number;
   sold: number;
   currentStock: number;
@@ -31,6 +32,7 @@ export type TurnoverRow = {
 export type TurnoverResponse = {
   summary: {
     sent: number;
+    inventorySold: number;
     sold: number;
     currentStock: number;
     turnoverRate: number;

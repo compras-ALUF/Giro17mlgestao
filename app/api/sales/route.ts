@@ -14,7 +14,8 @@ export async function GET(request: Request) {
     : 'all';
   const collection: CollectionId = ['15', '16', '17', '18'].includes(requestedCollection)
     ? requestedCollection as CollectionId : 'all';
-  const key = `sales-summary:v2:${month}:${store}:${collection}`;
+  // Keep a separate cache namespace because this endpoint now exposes C17 only.
+  const key = `sales-summary:c17:v1:${month}:${store}`;
   const refresh = searchParams.get('refresh') === '1';
   const background = searchParams.get('background') === '1';
 

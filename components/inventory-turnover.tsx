@@ -25,7 +25,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { getProductSalePrice } from '@/lib/product-sale-prices';
 import { getProductEntry } from '@/lib/product-entries';
 import type {
-  TurnoverCollectionId,
   TurnoverResponse,
   TurnoverRow,
   TurnoverStoreId,
@@ -135,7 +134,7 @@ function csvNumber(value: number | null, fractionDigits = 0) {
 
 function downloadTurnoverCsv(rows: TurnoverRow[], store: TurnoverStoreId) {
   const headers = [
-    'Produto', 'Cor', 'Entrada', 'Saldo', 'Peças vendidas',
+    'Produto', 'Cor', 'Entrada', 'Estoque Inicial', 'Peças vendidas',
     'Recebido', 'Estoque atual', 'Taxa de giro (%)', 'Dias em estoque',
     'Faturamento líquido (R$)', 'CMV (R$)', 'Lucro bruto (R$)',
     'Margem bruta (%)',
@@ -147,7 +146,7 @@ function downloadTurnoverCsv(rows: TurnoverRow[], store: TurnoverStoreId) {
       csvText(row.color),
       csvNumber(getProductEntry(row.product, row.color)),
       csvNumber(row.inventoryTracked ? row.sent : null),
-      csvNumber(row.sold),
+      csvNumber(row.inventorySold),
       csvNumber(row.inventoryTracked ? row.received : null),
       csvNumber(row.inventoryTracked ? row.currentStock : null),
       csvNumber(row.inventoryTracked ? row.turnoverRate : null, 1),
@@ -185,6 +184,7 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
       const sent = group.reduce((sum, row) => sum + row.sent, 0);
       const received = inventoryRows.reduce((sum, row) => sum + row.received, 0);
       const sold = group.reduce((sum, row) => sum + row.sold, 0);
+      const inventorySold = group.reduce((sum, row) => sum + row.inventorySold, 0);
       const currentStock = group.reduce((sum, row) => sum + row.currentStock, 0);
       const timedRows = group.filter((row) => row.timedSold > 0 && row.averageDays != null);
       const timedSold = timedRows.reduce((sum, row) => sum + row.timedSold, 0);
@@ -235,6 +235,7 @@ function groupRowsByProductAndColor(rows: TurnoverRow[]) {
         storeLabel: 'Lojas unificadas',
         inventoryTracked: inventoryRows.length > 0,
         sent,
+        inventorySold,
         received,
         sold,
         currentStock,
@@ -848,12 +849,12 @@ function InventoryRowsTable({
                             Vendida
                           </p>
                           <p className="mt-1 font-semibold">
-                            {decimal.format(row.sold)}
+                            {decimal.format(row.inventorySold)}
                           </p>
                         </div>
                         <div>
                           <p className="text-[10px] uppercase text-[#8a8d85]">
-                            Saldo
+                            Estoque Inicial
                           </p>
                           <p className="mt-1 font-semibold">
                             {row.inventoryTracked ? decimal.format(row.sent) : '—'}
@@ -966,7 +967,6 @@ export function InventoryTurnover({
   mode?: 'turnover' | 'commercial';
 }) {
   const [store, setStore] = useState<TurnoverStoreId>('all');
-  const [collection, setCollection] = useState<'all' | Exclude<TurnoverCollectionId, 'other'>>('all');
   const [search, setSearch] = useState('');
   const [data, setData] = useState<TurnoverResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1183,14 +1183,14 @@ export function InventoryTurnover({
       data?.rows.filter(
         (row) =>
           (store === 'all' || row.store === store) &&
-          (commercialMode || collection === 'all' || row.collection === collection) &&
+          (commercialMode || row.collection === '17') &&
           (!query ||
             `${row.product} ${row.color} ${row.storeLabel}`
               .toLocaleLowerCase('pt-BR')
               .includes(query)),
       ) || []
     );
-  }, [collection, commercialMode, data, search, store]);
+  }, [commercialMode, data, search, store]);
 
   const commercialPeriods = useMemo(() => {
     const periods = new Map<string, { start: string; end: string }>();
@@ -1283,6 +1283,7 @@ export function InventoryTurnover({
   const summary = useMemo(() => {
     if (!data) return undefined;
     const sent = summaryRows.reduce((sum, row) => sum + row.sent, 0);
+    const inventorySold = summaryRows.reduce((sum, row) => sum + row.inventorySold, 0);
     const sold = summaryRows.reduce((sum, row) => {
       if (!commercialMode) return sum + row.sold;
       return (
@@ -1324,6 +1325,7 @@ export function InventoryTurnover({
       : null;
     return {
       sent,
+      inventorySold,
       sold,
       currentStock: summaryRows.reduce((sum, row) => sum + row.currentStock, 0),
       turnoverRate: received > 0 ? (sold / received) * 100 : 0,
@@ -1357,7 +1359,7 @@ export function InventoryTurnover({
     [filteredTurnoverRows],
   );
   const columnFiltersActive = Object.values(columnFilters).some(Boolean);
-  const searchActive = Boolean(search.trim()) || columnFiltersActive || (!commercialMode && collection !== 'all');
+  const searchActive = Boolean(search.trim()) || columnFiltersActive;
   const salesOnlyStore = store === 'escritorio';
   const periodActive = commercialMode && activeCommercialPeriod !== 'all';
   // Saved months remain visible, explicitly marked as partial until backfill finishes.
@@ -1400,16 +1402,12 @@ export function InventoryTurnover({
             </NativeSelect>
           </label>
           {!commercialMode ? (
-            <label htmlFor="turnover-collection" className="space-y-1.5 text-xs font-medium text-[#656860]">
-              <span className="flex items-center gap-1.5"><PackageCheck className="size-3.5" /> Coleção</span>
-              <NativeSelect id="turnover-collection" className="w-full" value={collection} onChange={(event) => setCollection(event.target.value as typeof collection)}>
-                <NativeSelectOption value="all">Geral</NativeSelectOption>
-                <NativeSelectOption value="15">Coleção 15</NativeSelectOption>
-                <NativeSelectOption value="16">Coleção 16</NativeSelectOption>
-                <NativeSelectOption value="17">Coleção 17</NativeSelectOption>
-                <NativeSelectOption value="18">Coleção 18</NativeSelectOption>
-              </NativeSelect>
-            </label>
+            <div className="space-y-1.5 text-xs font-medium text-[#656860]">
+              <span className="flex items-center gap-1.5"><PackageCheck className="size-3.5" /> Coleção selecionada</span>
+              <div className="flex h-9 items-center rounded-md border border-[#dedfd9] bg-[#f7f8f4] px-3 text-sm text-[#252820]">
+                Coleção 17
+              </div>
+            </div>
           ) : null}
           <label
             htmlFor="turnover-search"
@@ -1490,7 +1488,7 @@ export function InventoryTurnover({
         aria-label="Resumo do giro de estoque"
       >
         <SummaryCard
-          label="Saldo"
+          label="Estoque Inicial"
           value={salesOnlyStore ? '—' : integer.format(summary?.sent || 0)}
           icon={PackageCheck}
           tone="dark"
@@ -1498,7 +1496,7 @@ export function InventoryTurnover({
         />
         <SummaryCard
           label="Peças vendidas"
-          value={stockPending ? '…' : integer.format(summary?.sold || 0)}
+          value={stockPending ? '…' : integer.format(summary?.inventorySold || 0)}
           icon={TrendingUp}
           tone="lime"
           loading={loading}

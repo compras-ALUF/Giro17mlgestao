@@ -266,6 +266,8 @@ function summarizeStore(store: Exclude<StoreId, 'all'>, orders: TinyOrder[], col
 }
 
 export async function getSales(month: string, storeFilter: StoreId, collection: CollectionId): Promise<SalesResponse> {
+  // The sales dashboard is intentionally restricted to the C17 catalog.
+  const selectedCollection: CollectionId = '17';
   const [year, monthNumber] = month.split('-').map(Number);
   if (!year || !monthNumber || monthNumber < 1 || monthNumber > 12) throw new Error('Mês inválido');
   const lastDay = new Date(year, monthNumber, 0).getDate();
@@ -275,7 +277,7 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
     (store) => storeFilter === 'all' || store === storeFilter,
   );
   const warnings: string[] = [];
-  const catalog = collection === 'all' ? null : await getCollectionCatalog();
+  const catalog = await getCollectionCatalog();
 
   const summaries = await Promise.all(
     stores.map(async (store) => {
@@ -285,10 +287,10 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
       try {
         const result = await loadStoreOrders(store, month, token, start, end);
         if (result.stale) warnings.push(`${config.label}: exibindo a última atualização salva enquanto o Tiny se recupera`);
-        return summarizeStore(store, result.orders, collection, catalog);
+        return summarizeStore(store, result.orders, selectedCollection, catalog);
       } catch (error) {
         warnings.push(`${config.label}: ${error instanceof Error ? error.message : 'erro de integração'}`);
-        return summarizeStore(store, [], collection, catalog);
+        return summarizeStore(store, [], selectedCollection, catalog);
       }
     }),
   );
@@ -357,7 +359,7 @@ export async function getSales(month: string, storeFilter: StoreId, collection: 
     sellers,
     updatedAt: new Date().toISOString(),
     periodLabel,
-    collectionLabel: collection === 'all' ? 'Todas as coleções' : `Coleção ${collection}`,
+    collectionLabel: 'Coleção 17',
     warnings: warnings.length ? warnings : undefined,
   };
 }

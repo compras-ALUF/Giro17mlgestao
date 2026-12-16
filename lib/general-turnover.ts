@@ -126,7 +126,8 @@ export async function getGeneralTurnover(
 
   const rows = [...grouped.values()]
     .filter((row) => row.sold > 0 || (row.currentStock ?? 0) > 0)
-    .filter((row) => collectionFilter === 'all' || row.collection === collectionFilter)
+    // Giro Geral por Período is also restricted to the C17 catalog.
+    .filter((row) => row.collection === '17')
     .map((row) => ({
       ...row,
       turnoverRate: row.currentStock == null

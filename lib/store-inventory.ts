@@ -64,7 +64,10 @@ export async function getStoreInventory() {
       })
       .catch((error) => {
         if (cache) return { items: cache.items, updatedAt: cache.updatedAt, stale: true };
-        throw error;
+        // Keep the dashboard available when the sheet connector is temporarily
+        // unavailable. The caller surfaces the stale-data warning and retries
+        // on the next request.
+        return { items: [], updatedAt: '', stale: true };
       })
       .finally(() => { inFlight = null; });
   }

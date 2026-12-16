@@ -67,22 +67,22 @@ function isUnlinkedExit(movement: TinyMovement) {
     && emptyLink(movement.objOrigem);
 }
 
-async function selectedDeposit() {
-  const key = 'tiny-v3-deposit:jardins:v1';
+async function selectedDeposit(store: 'jardins' | 'jk') {
+  const key = `tiny-v3-deposit:${store}:v1`;
   const cached = await readPersistentCache<{ deposit: TinyV3Deposit; updatedAt: string }>(key);
   if (cached?.deposit && Date.now() - new Date(cached.updatedAt).getTime() < 6 * 60 * 60_000) return cached.deposit;
-  const deposits = await tinyV3Request<TinyV3Deposit[]>('jardins', '/depositos');
-  const deposit = selectTinyV3Deposit('jardins', deposits);
-  if (!deposit) throw new Error('Nenhum depósito de estoque foi encontrado na conta Tiny Jardins.');
+  const deposits = await tinyV3Request<TinyV3Deposit[]>(store, '/depositos');
+  const deposit = selectTinyV3Deposit(store, deposits);
+  if (!deposit) throw new Error(`Nenhum depósito de estoque foi encontrado na conta Tiny ${store === 'jardins' ? 'Jardins' : 'JK'}.`);
   await writePersistentCache(key, { deposit, updatedAt: new Date().toISOString() });
   return deposit;
 }
 
-async function listProducts(name: string) {
+async function listProducts(store: 'jardins' | 'jk', name: string) {
   const items: TinyProduct[] = [];
   let offset = 0;
   for (let page = 0; page < 10; page += 1) {
-    const payload = await tinyV3Request<Paginated<TinyProduct>>('jardins', '/produtos', new URLSearchParams({
+    const payload = await tinyV3Request<Paginated<TinyProduct>>(store, '/produtos', new URLSearchParams({
       nome: name,
       situacao: 'A',
       limit: String(PAGE_LIMIT),
@@ -97,13 +97,13 @@ async function listProducts(name: string) {
   return items;
 }
 
-async function listMovements(productId: number, depositId: number) {
+async function listMovements(store: 'jardins' | 'jk', productId: number, depositId: number) {
   const items: TinyMovement[] = [];
   let offset = 0;
   const today = new Date().toISOString().slice(0, 10);
   for (let page = 0; page < 50; page += 1) {
     const payload = await tinyV3Request<Paginated<TinyMovement>>(
-      'jardins',
+      store,
       `/estoque/${productId}/logs-movimentacao`,
       new URLSearchParams({
         dataInicio: HISTORY_START,
@@ -156,7 +156,7 @@ export async function syncJardinsV3InventoryProduct(product: string, forceRefres
     if (cached?.version === CACHE_VERSION && Date.now() - new Date(cached.updatedAt).getTime() < CACHE_TTL_MS) return cached;
   }
 
-  const [deposit, products] = await Promise.all([selectedDeposit(), listProducts(product)]);
+  const [deposit, products] = await Promise.all([selectedDeposit('jardins'), listProducts('jardins', product)]);
   const expectedProduct = normalizeProductName(product);
   const variants = products.filter((candidate) => {
     if (!candidate.id || !candidate.descricao || candidate.tipoVariacao === 'P') return false;
@@ -168,7 +168,7 @@ export async function syncJardinsV3InventoryProduct(product: string, forceRefres
   for (const variant of variants) {
     const identity = collection17ProductIdentity(variant.descricao || '');
     if (!variant.id || !identity) continue;
-    const movements = await listMovements(variant.id, deposit.id);
+    const movements = await listMovements('jardins', variant.id, deposit.id);
     for (const lot of remainingEntryLots(movements)) {
       shipments.push({
         store: 'jardins',
@@ -230,4 +230,38 @@ export async function getJardinsV3Inventory(sheetShipments: Shipment[]) {
   if (fallback.length) warnings.push('A origem de Jardins está migrando para o Tiny V3; os produtos pendentes permanecem temporariamente com o último envio da planilha.');
 
   return { shipments, pendingSyncs, syncPlan, warnings };
+}
+
+/**
+ * Reads typed stock exits for the C17 variants. This count is intentionally
+ * separate from Tiny order sales: it is used only for the Peças vendidas
+ * display, while revenue, CMV, profit and turnover keep their existing rules.
+ */
+export async function getTinyV3TypedExitCounts(
+  store: 'jardins' | 'jk',
+  productNames: string[],
+) {
+  const counts = new Map<string, number>();
+  const deposit = await selectedDeposit(store);
+  const uniqueProducts = [...new Set(productNames.map(normalizeProductName).filter(Boolean))];
+  for (const productName of uniqueProducts) {
+    const products = await listProducts(store, productName);
+    const variants = products.filter((candidate) => {
+      if (!candidate.id || !candidate.descricao || candidate.tipoVariacao === 'P') return false;
+      const identity = collection17ProductIdentity(candidate.descricao);
+      return identity && normalizeProductName(identity.product) === productName;
+    });
+    for (const variant of variants) {
+      const identity = collection17ProductIdentity(variant.descricao || '');
+      if (!variant.id || !identity) continue;
+      const movements = await listMovements(store, variant.id, deposit.id);
+      const key = `${normalizeProductName(identity.product)}|${normalizeProductName(identity.color)}`;
+      const sold = movements.reduce((sum, movement) => {
+        const type = String(movement.tipo || '').trim().toUpperCase();
+        return type === 'S' ? sum + Math.abs(Number(movement.quantidade) || 0) : sum;
+      }, 0);
+      counts.set(key, (counts.get(key) || 0) + sold);
+    }
+  }
+  return counts;
 }

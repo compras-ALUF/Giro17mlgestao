@@ -23,11 +23,12 @@ export type CollectionCatalog = {
 };
 
 const SHEET_ID = '1dq2T-YeHtSAClJX9G8TTWK3TkFD_eZxPwNs3sol3ues';
+const C17_SHEET_ID = '1_tx78gST0DRuQbljV4jSrMMJzpbtHG3bO2aLS3UHIQo';
 const TABS = [
-  { collection: '15', gid: '653726616' },
-  { collection: '16', gid: '1272993558' },
-  { collection: '17', gid: '0' },
-  { collection: '18', gid: '179777222' },
+  { collection: '15', sheetId: SHEET_ID, gid: '653726616' },
+  { collection: '16', sheetId: SHEET_ID, gid: '1272993558' },
+  { collection: '17', sheetId: C17_SHEET_ID, gid: '0' },
+  { collection: '18', sheetId: SHEET_ID, gid: '179777222' },
 ] as const;
 const CACHE_MS = 5 * 60_000;
 let cache: (CollectionCatalog & { expiresAt: number }) | null = null;
@@ -49,8 +50,8 @@ function snapshotEntries(collection: CatalogEntry['collection']) {
     .map(([, product, color, cost]) => catalogEntry(collection, product, color, cost));
 }
 
-async function readTab(collection: CatalogEntry['collection'], gid: string) {
-  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}`;
+async function readTab(collection: CatalogEntry['collection'], sheetId: string, gid: string) {
+  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
   const response = await fetch(url, { headers: { accept: 'text/csv' }, cache: 'no-store', signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error(`A coleção ${collection} respondeu com HTTP ${response.status}.`);
   const rows = parseCsv(await response.text());
@@ -95,7 +96,7 @@ export async function getCollectionCatalog(): Promise<CollectionCatalog> {
   if (!inFlight) {
     inFlight = Promise.all(TABS.map(async (tab) => {
       try {
-        return { entries: await readTab(tab.collection, tab.gid), stale: false };
+        return { entries: await readTab(tab.collection, tab.sheetId, tab.gid), stale: false };
       } catch {
         return { entries: snapshotEntries(tab.collection), stale: true };
       }

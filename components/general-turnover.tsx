@@ -54,7 +54,7 @@ export function GeneralTurnover({ active }: { active: boolean }) {
         start: next.start,
         end: next.end,
         store: next.store,
-        collection: next.mode === 'general' ? 'all' : next.collection,
+        collection: '17',
       });
       const read = async () => {
         const response = await fetch(`/api/general-turnover?${query}`, { cache: 'no-store' });
@@ -113,7 +113,7 @@ export function GeneralTurnover({ active }: { active: boolean }) {
           start: selected.start,
           end: selected.end,
           store: selected.store,
-          collection: selected.mode === 'general' ? 'all' : selected.collection,
+          collection: '17',
         });
         const response = await fetch(`/api/general-turnover?${query}`, { cache: 'no-store' });
         if (response.ok) {
@@ -135,7 +135,7 @@ export function GeneralTurnover({ active }: { active: boolean }) {
       <div className="mb-6">
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#777b72]">Análise por período</p>
         <h1 className="text-[clamp(2rem,4vw,3.4rem)] font-semibold leading-tight tracking-[-0.05em]">Giro Geral por Período</h1>
-        <p className="mt-2 text-sm text-[#666a62]">Todas as coleções entram na visão Geral. A coleção é um filtro opcional.</p>
+        <p className="mt-2 text-sm text-[#666a62]">Análise de vendas e giro restrita aos produtos da Coleção 17.</p>
       </div>
 
       <section className="grid gap-3 rounded-[1.5rem] border border-[#deded8] bg-white p-5 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto] lg:items-end" aria-label="Filtros do giro geral">
@@ -156,23 +156,10 @@ export function GeneralTurnover({ active }: { active: boolean }) {
             <NativeSelectOption value="escritorio">E-commerce</NativeSelectOption>
           </NativeSelect>
         </label>
-        <label className="space-y-1.5 text-sm font-medium text-[#656860]">
-          <span>Visualização</span>
-          <NativeSelect value={filters.mode} onChange={(event) => setFilters((current) => ({ ...current, mode: event.target.value as Filters['mode'] }))}>
-            <NativeSelectOption value="general">Geral</NativeSelectOption>
-            <NativeSelectOption value="collection">Por Coleção</NativeSelectOption>
-          </NativeSelect>
-        </label>
-        <label className="space-y-1.5 text-sm font-medium text-[#656860]">
-          <span>Coleção</span>
-          <NativeSelect disabled={filters.mode === 'general'} value={filters.collection} onChange={(event) => setFilters((current) => ({ ...current, collection: event.target.value as Filters['collection'] }))}>
-            <NativeSelectOption value="15">Coleção 15</NativeSelectOption>
-            <NativeSelectOption value="16">Coleção 16</NativeSelectOption>
-            <NativeSelectOption value="17">Coleção 17</NativeSelectOption>
-            <NativeSelectOption value="18">Coleção 18</NativeSelectOption>
-            <NativeSelectOption value="other">Outras / não identificadas</NativeSelectOption>
-          </NativeSelect>
-        </label>
+        <div className="space-y-1.5 text-sm font-medium text-[#656860]">
+          <span>Coleção selecionada</span>
+          <div className="flex h-10 items-center rounded-md border border-[#dedfd9] bg-[#f7f8f4] px-3 text-sm text-[#252820]">Coleção 17</div>
+        </div>
         <Button type="button" className="h-10 bg-[#171817] px-4 text-white" disabled={loading || invalidPeriod} onClick={() => void load(filters)}>
           {loading ? <RefreshCw className="animate-spin" aria-hidden="true" /> : <CalendarDays aria-hidden="true" />} Consultar
         </Button>
