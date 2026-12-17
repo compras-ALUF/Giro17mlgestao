@@ -12,12 +12,18 @@ const STORE_LABELS = { jardins: 'Jardins', escritorio: 'E-commerce', jk: 'JK' } 
 const SALES_START = new Date(2026, 0, 1);
 const DAY_MS = 86_400_000;
 
-function timedSales(shipments: Shipment[], sales: SoldItemEvent[], unitCost: number | null | undefined) {
+function timedSales(
+  shipments: Shipment[],
+  sales: SoldItemEvent[],
+  unitCost: number | null | undefined,
+  catalog: CollectionCatalog,
+) {
   const lotsByVariant = new Map<string, Array<{ date: Date; remaining: number }>>();
   for (const shipment of shipments) {
-    const lots = lotsByVariant.get(shipment.productKey) || [];
+    const key = timingProductKey(shipment.product, catalog);
+    const lots = lotsByVariant.get(key) || [];
     lots.push({ date: shipment.date, remaining: shipment.quantity });
-    lotsByVariant.set(shipment.productKey, lots);
+    lotsByVariant.set(key, lots);
   }
   for (const lots of lotsByVariant.values()) lots.sort((a, b) => a.date.getTime() - b.date.getTime());
 
@@ -27,7 +33,7 @@ function timedSales(shipments: Shipment[], sales: SoldItemEvent[], unitCost: num
   const weightedDaysByDate: Record<string, number> = {};
   for (const sale of [...sales].sort((a, b) => a.date.getTime() - b.date.getTime())) {
     let remaining = sale.quantity;
-    for (const lot of lotsByVariant.get(sale.productKey) || []) {
+    for (const lot of lotsByVariant.get(timingProductKey(sale.productKey, catalog)) || []) {
       if (remaining <= 0) break;
       if (lot.remaining <= 0 || lot.date > sale.date) continue;
       const matched = Math.min(remaining, lot.remaining);
@@ -340,7 +346,7 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
       ... (datedShipmentsByStore.get(`${store}|base:${timingProductKey(item.product, catalog)}`) || []),
       ... (datedShipmentsByStore.get(`all|base:${timingProductKey(item.product, catalog)}`) || []),
     ]))];
-    const timing = timedSales(datedShipments, sales, unitCost);
+    const timing = timedSales(datedShipments, sales, unitCost, catalog);
     return {
       product,
       baseProduct: product,
