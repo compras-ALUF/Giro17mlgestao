@@ -2,7 +2,7 @@ import { getStoreInventory, type StoreInventoryItem } from './store-inventory';
 import { getShipments } from './shipments';
 import { displayProductName, getSoldItemEventsChunk } from './tiny';
 import { collection17ProductIdentity, isCollection17Product, normalizeProductName } from './collection-17';
-import { getCollectionCatalog, identifyCatalogProduct } from './collection-catalog';
+import { getCollectionCatalog, identifyCatalogProduct, type CollectionCatalog } from './collection-catalog';
 import { readPersistentCache, writePersistentCacheStrict } from './persistent-cache';
 import { getProductCosts, productCostKey, resolveProductCost } from './product-costs';
 import { getTinyV3TypedExitCounts } from './tiny-v3-inventory';
@@ -102,6 +102,14 @@ function monthKey(date: Date) {
 
 function dateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function timingProductKey(description: string, catalog: CollectionCatalog) {
+  const catalogMatch = identifyCatalogProduct(catalog, description);
+  const identity = collection17ProductIdentity(description);
+  const product = catalogMatch?.product || identity?.product || displayProductName(description);
+  const color = catalogMatch?.color || identity?.color || 'Sem cor';
+  return `${normalizeProductName(product)}|${normalizeProductName(color)}`;
 }
 
 function monthsBetween(start: Date, end: Date) {
@@ -225,6 +233,8 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
   for (const shipment of datedShipmentsResult.shipments) {
     const key = `${shipment.store}|${shipment.productKey}`;
     datedShipmentsByStore.set(key, [...(datedShipmentsByStore.get(key) || []), shipment]);
+    const timingKey = `${shipment.store}|base:${timingProductKey(shipment.product, catalog)}`;
+    datedShipmentsByStore.set(timingKey, [...(datedShipmentsByStore.get(timingKey) || []), shipment]);
   }
 
   const shipmentGroups = new Map<string, { product: string; color: string; collection: TurnoverRow['collection']; ambiguous: boolean; items: StoreInventoryItem[] }>();
@@ -325,8 +335,11 @@ export async function getTurnover(storeFilter: TurnoverStoreId): Promise<Turnove
     const currentStock = entries - inventorySold;
     const inventoryCost = unitCost == null ? null : unitCost * Math.max(currentStock, 0);
     const grossProfit = cmv == null ? null : result.netRevenue - cmv;
-    const datedShipments = [...new Set(items.map((item) => item.productKey))]
-      .flatMap((variant) => datedShipmentsByStore.get(`${store}|${variant}`) || []);
+    const datedShipments = [...new Set(items.flatMap((item) => [
+      ... (datedShipmentsByStore.get(`${store}|${item.productKey}`) || []),
+      ... (datedShipmentsByStore.get(`${store}|base:${timingProductKey(item.product, catalog)}`) || []),
+      ... (datedShipmentsByStore.get(`all|base:${timingProductKey(item.product, catalog)}`) || []),
+    ]))];
     const timing = timedSales(datedShipments, sales, unitCost);
     return {
       product,

@@ -2,7 +2,8 @@ import { normalizeProductName } from './collection-17';
 import type { Shipment } from './turnover-types';
 
 const SHEET_ID = '1dq2T-YeHtSAClJX9G8TTWK3TkFD_eZxPwNs3sol3ues';
-const SHEET_GID = '1349072210';
+// Aba "Produtos C17" da planilha Giro de Estoque.
+const SHEET_GID = '1306514975';
 const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${SHEET_GID}`;
 const CACHE_MS = 5 * 60_000;
 
@@ -41,7 +42,10 @@ export function parseCsv(input: string) {
 }
 
 function parseDate(value: string) {
-  const [day, month, year] = value.split('/').map(Number);
+  const normalized = value.trim();
+  const [day, month, year] = normalized.includes('/')
+    ? normalized.split('/').map(Number)
+    : normalized.split('-').reverse().map(Number);
   if (!day || !month || !year) return null;
   const result = new Date(year, month - 1, day);
   return Number.isNaN(result.getTime()) ? null : result;
@@ -52,27 +56,31 @@ async function fetchShipments() {
   if (!response.ok) throw new Error(`A planilha de envios respondeu com HTTP ${response.status}.`);
   const rows = parseCsv(await response.text());
   const headers = rows[0]?.map((header) => normalizeProductName(header)) || [];
-  const dateIndex = headers.indexOf('DATA');
-  const clientIndex = headers.indexOf('CLIENTE');
-  const productIndex = headers.indexOf('PRODUTO');
-  const quantityIndex = headers.indexOf('QUANTIDADE');
-  if ([dateIndex, clientIndex, productIndex, quantityIndex].some((index) => index < 0)) {
-    throw new Error('As colunas Data, Cliente, Produto e Quantidade não foram encontradas na planilha.');
+  const dateIndex = headers.indexOf('DATA DA ENTRADA DO PRODUTO');
+  const productIndex = headers.indexOf('NOME DOS PRODUTOS') >= 0
+    ? headers.indexOf('NOME DOS PRODUTOS')
+    : headers.indexOf('PRODUTOS');
+  const colorIndex = headers.indexOf('COR DOS PRODUTOS') >= 0
+    ? headers.indexOf('COR DOS PRODUTOS')
+    : headers.indexOf('COR');
+  const quantityIndex = headers.indexOf('QUANTIDADE RECEBIDA DO PRODUTO') >= 0
+    ? headers.indexOf('QUANTIDADE RECEBIDA DO PRODUTO')
+    : headers.indexOf('QUANTIDADE RECEBIDA');
+  if ([dateIndex, productIndex, colorIndex, quantityIndex].some((index) => index < 0)) {
+    throw new Error('A aba Produtos C17 precisa conter as colunas Entrada, Nome dos produtos, Cor dos produtos, Data da entrada do produto e Quantidade recebida do produto.');
   }
 
   const shipments: Shipment[] = [];
   for (const row of rows.slice(1)) {
-    const client = normalizeProductName(row[clientIndex] || '');
-    const store = client.includes('JARDINS')
-      ? 'jardins'
-      : /(?:^| )JK(?: |$)/.test(client)
-        ? 'jk'
-        : null;
-    const product = (row[productIndex] || '').replace(/\s+/g, ' ').trim();
+    const productName = (row[productIndex] || '').replace(/\s+/g, ' ').trim();
+    const color = (row[colorIndex] || '').replace(/\s+/g, ' ').trim();
+    const product = `${productName}${color ? ` ${color}` : ''}`.trim();
     const date = parseDate(row[dateIndex] || '');
     const quantity = Number(String(row[quantityIndex] || '').replace(',', '.')) || 0;
-    if (!store || !product || !date || quantity <= 0) continue;
-    shipments.push({ store, product, productKey: normalizeProductName(product), date, quantity });
+    if (!productName || !date || quantity <= 0) continue;
+    // A aba C17 é consolidada, portanto a entrada é compartilhada como base
+    // temporal para as vendas das lojas.
+    shipments.push({ store: 'all', product, productKey: normalizeProductName(product), date, quantity });
   }
   return { shipments, updatedAt: new Date().toISOString() };
 }

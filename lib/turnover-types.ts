@@ -61,7 +61,9 @@ export type TurnoverResponse = {
 };
 
 export type Shipment = {
-  store: Exclude<TurnoverStoreId, 'all'>;
+  // A aba Produtos C17 consolida as entradas das lojas e não possui coluna de
+  // loja; nesse caso usamos "all" apenas para o cálculo de tempo em estoque.
+  store: TurnoverStoreId;
   product: string;
   productKey: string;
   date: Date;
