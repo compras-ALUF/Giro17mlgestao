@@ -968,6 +968,7 @@ export function InventoryTurnover({
 }) {
   const [store, setStore] = useState<TurnoverStoreId>('all');
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [data, setData] = useState<TurnoverResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -1178,7 +1179,7 @@ export function InventoryTurnover({
   );
 
   const filteredRows = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase('pt-BR');
+    const query = appliedSearch.trim().toLocaleLowerCase('pt-BR');
     return (
       data?.rows.filter(
         (row) =>
@@ -1190,7 +1191,7 @@ export function InventoryTurnover({
               .includes(query)),
       ) || []
     );
-  }, [commercialMode, data, search, store]);
+  }, [appliedSearch, commercialMode, data, store]);
 
   const commercialPeriods = useMemo(() => {
     const periods = new Map<string, { start: string; end: string }>();
@@ -1448,10 +1449,10 @@ export function InventoryTurnover({
           ) : null}
           <Button
             className="mt-auto h-8 bg-[#171817] px-3 text-white"
-            onClick={() => void load(store, true)}
-            disabled={loading || syncing}
+            onClick={() => setAppliedSearch(search)}
+            disabled={loading}
           >
-            <RefreshCw className={loading ? 'animate-spin' : ''} /> Atualizar
+            <Search className="size-4" /> Buscar
           </Button>
         </div>
       </section>
